@@ -1472,7 +1472,7 @@ body.loa-phone .loa-tuck-toggle { position: absolute; right: calc(10px + env(saf
 body.loa-phone .loa-tuck-toggle-ic { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--loa-tuck-bg); color: var(--loa-r-ink); border: 1px solid color-mix(in srgb, var(--loa-r-ink) 12%, transparent); box-shadow: var(--loa-tuck-sh); }
 body.loa-phone .loa-tuck-toggle[aria-expanded="true"] .loa-tuck-toggle-ic svg { transform: rotate(180deg); }
 body.loa-phone #loa-conv-overlay:has(.loa-tuck-toggle:not([hidden])) .loa-conv-scroll { padding-bottom: 60px; }
-body.loa-phone #loa-conv-overlay.loa-kbd-tucked { height: calc(var(--vv-height, 100dvh) + var(--loa-kbd-bar, 69px)); }
+body.loa-phone #loa-conv-overlay.loa-kbd-tucked { height: calc(var(--vv-height, 100dvh) + var(--loa-kbd-bar, 69px)); box-shadow: 0 50vh 0 0 var(--loa-r-panel); /* plain ground behind the translucent keyboard */ }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-conv-jump-bottom { bottom: 58px; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-dock { height: var(--loa-kbd-bar, 69px); background: transparent; border-radius: 0; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-top,

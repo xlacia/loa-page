@@ -7566,6 +7566,8 @@
     if (!convOverlayEl || convOverlayEl.hidden || !remoteState.activeView || remoteState.slashMenu.open) return false;
     var ta = taOpt || convOverlayEl.querySelector(".loa-reply-textarea");
     if (!ta || document.activeElement !== ta || phoneTuck.needsUser || remoteState.validationError) return false;
+    // iOS shifted the page for the keyboard: it ends at the bar and nothing is painted behind the glass.
+    if (window.visualViewport && window.visualViewport.offsetTop > 8) return false;
     return !(phoneTuck.maxChars && ta.value.length > phoneTuck.maxChars);
   }
 
@@ -8119,14 +8121,24 @@
         if (ev.target && ev.target.closest && ev.target.closest(keepSel)) ev.preventDefault();
       }, true);
       convOverlayEl.addEventListener("touchstart", function (ev) {
-        var btn = ev.touches && ev.touches.length === 1 && ev.target && ev.target.closest && ev.target.closest(keepSel);
-        keepFocusTap = btn && !btn.disabled ? { el: btn, x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+        var one = ev.touches && ev.touches.length === 1 && ev.target && ev.target.closest;
+        var btn = one && (ev.target.closest(keepSel) || ev.target.closest(".loa-reply-textarea"));
+        if (btn && btn === document.activeElement) btn = null;
+        keepFocusTap = btn && !btn.disabled ? { el: btn, x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() } : null;
       }, { capture: true, passive: true });
       convOverlayEl.addEventListener("touchend", function (ev) {
         var tap = keepFocusTap;
         keepFocusTap = null;
         var ct = tap && !tap.el.disabled && ev.changedTouches && ev.changedTouches[0];
         if (!ct || Math.hypot(ct.clientX - tap.x, ct.clientY - tap.y) > 16) return;
+        if (tap.el.classList.contains("loa-reply-textarea")) {
+          // A native tap makes iOS centre the field and push the page up; a scripted focus with preventScroll does not.
+          if (Date.now() - tap.t > 450 || !ev.cancelable) return;
+          ev.preventDefault();
+          tap.el.focus({ preventScroll: true });
+          tap.el.setSelectionRange(tap.el.value.length, tap.el.value.length);
+          return;
+        }
         if (ev.cancelable) ev.preventDefault();
         if (tap.el.getAttribute("data-act") === "toggleTuckComposer") toggleTuckComposer();
         else submitCurrentRemoteReply();

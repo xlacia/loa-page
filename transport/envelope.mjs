@@ -63,6 +63,10 @@ export const MESSAGE_TYPES = Object.freeze([
   "read_report",
   "commands_request",
   "commands_list",
+  "detail_request",
+  "detail_result",
+  "merged_request",
+  "merged_state",
   "route_map_request",
   "route_map_page",
   "route_map_asset_request",
@@ -79,6 +83,8 @@ const COMPRESSIBLE_TYPES = new Set([
   "conversation_page",
   "conversation_update",
   "route_map_page",
+  "detail_result",
+  "merged_state",
 ]);
 const MIN_COMPRESS_BYTES = 1024;
 const MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024;
@@ -144,6 +150,8 @@ const PC_ONLY_TYPES = new Set([
   "quota_update",
   "push_test_result",
   "commands_list",
+  "detail_result",
+  "merged_state",
   "route_map_page",
   "route_map_asset_page",
 ]);
@@ -157,6 +165,8 @@ const PHONE_ONLY_TYPES = new Set([
   "push_test_request",
   "read_report",
   "commands_request",
+  "detail_request",
+  "merged_request",
   "route_map_request",
   "route_map_asset_request",
 ]);

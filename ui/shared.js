@@ -5141,6 +5141,9 @@
       case "toggleTuckComposer":
         toggleTuckComposer();
         return;
+      case "openPhoneCompose":
+        openPhoneComposeFromReading();
+        return;
       case "cancelRemoteReply": {
         var canRid = ds.replyId || "";
         if (canRid && Remote) {
@@ -5206,12 +5209,8 @@
           var taRst = convOverlayEl && convOverlayEl.querySelector(".loa-reply-textarea");
           if (taRst) {
             taRst.value = rstOp.text;
-            try { taRst.focus(); } catch (_e) {}
-            if (isTouchPhoneMode()) {
-              clearPhoneComposerCollapseTimer();
-              phoneComposerExpanded = true;
-              syncPhoneComposerHeight(taRst);
-            }
+            try { taRst.focus({ preventScroll: true }); } catch (_e) {}
+            if (isTouchPhoneMode()) syncPhoneComposerHeight(taRst);
           }
           showToast("已放回输入框（不会自动发送）");
         }
@@ -7083,11 +7082,7 @@
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(nextVal.length, nextVal.length);
     } catch (_e) {}
-    if (isTouchPhoneMode()) {
-      clearPhoneComposerCollapseTimer();
-      phoneComposerExpanded = true;
-      syncPhoneComposerHeight(ta);
-    }
+    if (isTouchPhoneMode()) syncPhoneComposerHeight(ta);
   }
 
   function openLocalUsageQuotaSheet() {
@@ -7518,16 +7513,49 @@
     return sessionKey + "|" + stagedContext.count + "|" + ts;
   }
 
-  var phoneComposerExpanded = false;
-  var phoneComposerCollapseTimer = null;
   var maxHeightByWidth = {};
-  var phoneTuck = { kbdOpen: false, expanded: false, active: false, needsUser: false, maxChars: null };
+  var PHONE_COMP_MODES = ["reading", "typing", "expanded", "full"];
+  var phoneComp = {
+    mode: "reading",
+    kbdOpen: false,
+    wantExpanded: false,
+    hwFallback: false,
+    needsUser: false,
+    maxChars: null,
+    pillText: "",
+    pillTimer: null,
+    lastDeliveredKey: "",
+    hwTimer: null,
+  };
 
-  function clearPhoneComposerCollapseTimer() {
-    if (phoneComposerCollapseTimer !== null) {
-      clearTimeout(phoneComposerCollapseTimer);
-      phoneComposerCollapseTimer = null;
+  function clearPhoneHwTimer() {
+    if (phoneComp.hwTimer !== null) {
+      clearTimeout(phoneComp.hwTimer);
+      phoneComp.hwTimer = null;
     }
+  }
+
+  function clearPhonePillTimer() {
+    if (phoneComp.pillTimer !== null) {
+      clearTimeout(phoneComp.pillTimer);
+      phoneComp.pillTimer = null;
+    }
+  }
+
+  function isIphoneUa() {
+    return /iPhone|iPod/i.test((navigator && navigator.userAgent) || "");
+  }
+
+  function armPhoneHwFallback(ta) {
+    clearPhoneHwTimer();
+    if (!isIphoneUa() || phoneComp.kbdOpen) return;
+    phoneComp.hwTimer = setTimeout(function () {
+      phoneComp.hwTimer = null;
+      if (document.activeElement === ta && !phoneComp.kbdOpen) {
+        phoneComp.hwFallback = true;
+        syncPhoneComposerHeight(ta);
+      }
+    }, 600);
   }
 
   function formatReplyCountText(len, maxChars, isPhone) {
@@ -7541,7 +7569,23 @@
   }
 
   function renderPhoneTuckToggleHtml() {
-    return '<button type="button" class="loa-tuck-toggle" data-act="toggleTuckComposer" aria-label="展开输入框" aria-expanded="false" title="展开输入框" hidden><span class="loa-tuck-toggle-ic" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg></span></button>';
+    return '<button type="button" class="loa-tuck-toggle" data-act="toggleTuckComposer" aria-label="展开输入框" aria-expanded="false" title="展开输入框"><span class="loa-tuck-toggle-ic" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg></span></button>';
+  }
+
+  function renderPhoneReadFabHtml() {
+    return (
+      '<div class="loa-read-fab">' +
+        '<span class="loa-read-pill" aria-live="polite" hidden></span>' +
+        '<button type="button" class="loa-read-pencil" data-act="openPhoneCompose" aria-label="编辑回复" title="编辑回复">' +
+          '<span class="loa-read-pencil-ic" aria-hidden="true">' +
+            '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+              '<path d="M11.6 2.4a1.6 1.6 0 0 1 2.2 2.2L5.6 12.8l-3 .8.8-3 8.2-8.2Z"/>' +
+            "</svg>" +
+            '<span class="loa-read-dot"></span>' +
+          "</span>" +
+        "</button>" +
+      "</div>"
+    );
   }
 
   function renderPhoneSendButtonHtml(sendDisabled, sendLabel) {
@@ -7561,14 +7605,27 @@
     );
   }
 
-  function canTuckPhoneComposer(taOpt) {
-    if (!isTouchPhoneMode() || !phoneTuck.kbdOpen || !/iPhone|iPod/i.test((navigator && navigator.userAgent) || "")) return false;
-    if (!convOverlayEl || convOverlayEl.hidden || !remoteState.activeView || remoteState.slashMenu.open) return false;
-    var ta = taOpt || convOverlayEl.querySelector(".loa-reply-textarea");
-    if (!ta || document.activeElement !== ta || phoneTuck.needsUser || remoteState.validationError) return false;
+  function resolvePhoneComposerMode(ta) {
+    if (!isTouchPhoneMode() || !convOverlayEl || convOverlayEl.hidden || !remoteState.activeView || !ta) return "full";
+    var overLimit = Boolean(phoneComp.maxChars && ta.value.length > phoneComp.maxChars);
+    if (phoneComp.needsUser || remoteState.slashMenu.open || remoteState.validationError || overLimit) return "full";
+    if (document.activeElement !== ta) return "reading";
+    if (!isIphoneUa() || phoneComp.hwFallback) return "full";
     // iOS shifted the page for the keyboard: it ends at the bar and nothing is painted behind the glass.
-    if (window.visualViewport && window.visualViewport.offsetTop > 8) return false;
-    return !(phoneTuck.maxChars && ta.value.length > phoneTuck.maxChars);
+    if (window.visualViewport && window.visualViewport.offsetTop > 8) return "full";
+    return phoneComp.wantExpanded ? "expanded" : "typing";
+  }
+
+  function syncPhoneReadFab(ta) {
+    if (!convOverlayEl) return;
+    var val = ta ? String(ta.value || "") : "";
+    var pencil = convOverlayEl.querySelector(".loa-read-pencil");
+    if (pencil) pencil.classList.toggle("has-draft", val.trim().length > 0);
+    var pill = convOverlayEl.querySelector(".loa-read-pill");
+    if (pill) {
+      pill.textContent = phoneComp.pillText;
+      pill.hidden = !phoneComp.pillText;
+    }
   }
 
   function renderPhoneTuckLine(ta) {
@@ -7576,7 +7633,8 @@
     var bar = convOverlayEl.querySelector(".loa-reply-bar");
     var val = String(ta.value || "");
     if (bar) bar.classList.toggle("is-has-text", val.trim().length > 0);
-    if (!phoneTuck.active) return;
+    syncPhoneReadFab(ta);
+    if (phoneComp.mode !== "typing") return;
     var lineEl = convOverlayEl.querySelector(".loa-tuck-line");
     var track = lineEl && lineEl.firstElementChild;
     if (!track || track.children.length < 3) return;
@@ -7606,10 +7664,23 @@
     track.style.transform = "translateX(" + Math.round(Math.max(boxW - trackW - 4, Math.min(4, targetX - cEl.offsetLeft))) + "px)";
   }
 
+  function openPhoneComposeFromReading(taOpt) {
+    var ta = taOpt || (convOverlayEl && !convOverlayEl.hidden && convOverlayEl.querySelector(".loa-reply-textarea"));
+    if (!ta) return;
+    phoneComp.wantExpanded = false;
+    phoneComp.hwFallback = false;
+    try {
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    } catch (_e) {}
+    armPhoneHwFallback(ta);
+    syncPhoneComposerHeight(ta);
+  }
+
   function toggleTuckComposer() {
     var ta = convOverlayEl && !convOverlayEl.hidden && convOverlayEl.querySelector(".loa-reply-textarea");
-    if (!canTuckPhoneComposer(ta)) return;
-    phoneTuck.expanded = !phoneTuck.expanded;
+    if (!ta || (phoneComp.mode !== "typing" && phoneComp.mode !== "expanded")) return;
+    phoneComp.wantExpanded = phoneComp.mode === "typing";
     syncPhoneComposerHeight(ta);
   }
 
@@ -7619,7 +7690,7 @@
       vv && vv.height > 0
         ? vv.height
         : window.innerHeight || document.documentElement.clientHeight || 600;
-    if (convOverlayEl && !convOverlayEl.hidden && convOverlayEl.clientHeight > 0 && !phoneTuck.active) {
+    if (convOverlayEl && !convOverlayEl.hidden && convOverlayEl.clientHeight > 0 && phoneComp.mode !== "typing") {
       h = Math.min(h, convOverlayEl.clientHeight);
     }
     return Math.max(160, Math.round(h));
@@ -7656,17 +7727,18 @@
     if (!ta || !dock || !box) return;
 
     var anchor = anchorOpt || captureTranscriptAnchor();
-    var canTuck = canTuckPhoneComposer(ta);
-    phoneTuck.active = Boolean(canTuck && !phoneTuck.expanded);
-    convOverlayEl.classList.toggle("loa-kbd-tucked", phoneTuck.active);
+    var mode = resolvePhoneComposerMode(ta);
+    phoneComp.mode = mode;
+    for (var mi = 0; mi < PHONE_COMP_MODES.length; mi++) {
+      convOverlayEl.classList.toggle("loa-c-" + PHONE_COMP_MODES[mi], PHONE_COMP_MODES[mi] === mode);
+    }
     var toggleBtn = dock.querySelector(".loa-tuck-toggle");
     if (toggleBtn) {
-      toggleBtn.hidden = !canTuck;
-      toggleBtn.setAttribute("aria-expanded", phoneTuck.active ? "false" : "true");
-      toggleBtn.setAttribute("aria-label", phoneTuck.active ? "展开输入框" : "收起到输入栏");
-      toggleBtn.title = phoneTuck.active ? "展开输入框" : "收起到输入栏";
+      toggleBtn.setAttribute("aria-expanded", mode === "expanded" ? "true" : "false");
+      toggleBtn.setAttribute("aria-label", mode === "expanded" ? "收起到输入栏" : "展开输入框");
+      toggleBtn.title = mode === "expanded" ? "收起到输入栏" : "展开输入框";
     }
-    if (phoneTuck.active) {
+    if (mode === "reading" || mode === "typing") {
       ta.style.height = ta.style.maxHeight = ta.style.overflowY = "";
       renderPhoneTuckLine(ta);
       restoreTranscriptAnchor(anchor);
@@ -7682,9 +7754,7 @@
     ta.style.maxHeight = maxTaH + "px";
 
     var isFocused = document.activeElement === ta;
-    var expanded = Boolean(isFocused || phoneComposerExpanded);
-
-    if (!expanded || !ta.value) {
+    if (!isFocused || !ta.value) {
       ta.style.height = oneLineH + "px";
       ta.style.overflowY = "hidden";
       if (!isFocused || !ta.value) {
@@ -7933,7 +8003,7 @@
       : '<span class="loa-reply-hint">Enter 发送 · Shift+Enter 换行</span>';
 
     var sendingOnly = Boolean(evalRes && evalRes.blockedByInFlight && rcptSummary && rcptSummary.bucket === "sending");
-    phoneTuck.needsUser = Boolean(
+    phoneComp.needsUser = Boolean(
       (rcptSummary && (rcptSummary.bucket === "unconfirmed" || rcptSummary.bucket === "unsent" || rcptSummary.canCancel)) ||
       stagedHtml ||
       (!isTaskRound && evCtx && evCtx.live && evCtx.live.input_state === "approval") ||
@@ -7941,7 +8011,33 @@
       remoteState.validationError ||
       (!evalRes.canSend && !sendingOnly)
     );
-    phoneTuck.maxChars = maxChars || null;
+    phoneComp.maxChars = maxChars || null;
+    if (isPhone) {
+      if (sendingOnly) {
+        clearPhonePillTimer();
+        phoneComp.pillText = (activeReceipt && activeReceipt.command_phase === "compacting" && rcptSummary && rcptSummary.label) || "发送中";
+      } else if (rcptSummary && rcptSummary.bucket === "delivered" && activeReceipt) {
+        var delivKey = activeReceipt.reply_id + ":" + activeReceipt.receipt_rev;
+        if (phoneComp.lastDeliveredKey !== delivKey) {
+          phoneComp.lastDeliveredKey = delivKey;
+          var ageMs = activeReceipt.updated_at ? Date.now() - Date.parse(activeReceipt.updated_at) : 0;
+          if (!Number.isFinite(ageMs) || ageMs < 15000) {
+            phoneComp.pillText = activeReceipt.is_command
+              ? (rcptSummary.detail ? rcptSummary.label + " " + rcptSummary.detail : rcptSummary.label) || "已送达"
+              : "已送达";
+            clearPhonePillTimer();
+            phoneComp.pillTimer = setTimeout(function () {
+              phoneComp.pillTimer = null;
+              phoneComp.pillText = "";
+              syncPhoneReadFab(convOverlayEl && convOverlayEl.querySelector(".loa-reply-textarea"));
+            }, 2600);
+          }
+        }
+      } else {
+        clearPhonePillTimer();
+        phoneComp.pillText = "";
+      }
+    }
 
     var topStripHtml = receiptHtml + phoneWarnHtml + holdNoticeHtml + stagedHtml + validationErrHtml;
 
@@ -8054,7 +8150,8 @@
           "</div>" +
         "</div>" +
         (isPhone
-          ? '<div class="loa-tuck-line" aria-hidden="true"><span class="loa-tuck-track"><span class="loa-tuck-before"></span><span class="loa-tuck-caret"></span><span class="loa-tuck-after"></span></span></div>'
+          ? renderPhoneReadFabHtml() +
+            '<div class="loa-tuck-line" aria-hidden="true"><span class="loa-tuck-track"><span class="loa-tuck-before"></span><span class="loa-tuck-caret"></span><span class="loa-tuck-after"></span></span></div>'
           : "") +
       "</div>";
 
@@ -8067,11 +8164,7 @@
           if (typeof selStart === "number") nextTa.setSelectionRange(selStart, selEnd != null ? selEnd : selStart);
         } catch (_e) {}
       }
-      if (isPhone) {
-        clearPhoneComposerCollapseTimer();
-        phoneComposerExpanded = hadFocus;
-        syncPhoneComposerHeight(nextTa);
-      }
+      if (isPhone) syncPhoneComposerHeight(nextTa);
     }
   }
 
@@ -8081,9 +8174,11 @@
       convOverlayEl.innerHTML =
         '<header class="loa-conv-hdr"></header>' +
         '<div class="loa-conv-notices"></div>' +
-        '<div class="loa-conv-scroll">' +
-          '<div class="loa-conv-top-meta"></div>' +
-          '<div class="loa-conv-turns"></div>' +
+        '<div class="loa-conv-stage">' +
+          '<div class="loa-conv-scroll">' +
+            '<div class="loa-conv-top-meta"></div>' +
+            '<div class="loa-conv-turns"></div>' +
+          "</div>" +
           '<button type="button" class="loa-conv-jump-bottom" data-act="jumpConvBottom" hidden>有新回复 ↓</button>' +
         "</div>" +
         '<footer class="loa-reply-dock"></footer>';
@@ -8116,7 +8211,7 @@
 
       installOverlayTouchGuard(convOverlayEl, { allowEdgeSwipeBack: true });
       var keepFocusTap = null;
-      var keepSel = ".loa-tuck-toggle, .loa-reply-send.is-icon";
+      var keepSel = ".loa-tuck-toggle, .loa-reply-send.is-icon, .loa-read-pencil";
       convOverlayEl.addEventListener("mousedown", function (ev) {
         if (ev.target && ev.target.closest && ev.target.closest(keepSel)) ev.preventDefault();
       }, true);
@@ -8135,12 +8230,13 @@
           // A native tap makes iOS centre the field and push the page up; a scripted focus with preventScroll does not.
           if (Date.now() - tap.t > 450 || !ev.cancelable) return;
           ev.preventDefault();
-          tap.el.focus({ preventScroll: true });
-          tap.el.setSelectionRange(tap.el.value.length, tap.el.value.length);
+          openPhoneComposeFromReading(tap.el);
           return;
         }
         if (ev.cancelable) ev.preventDefault();
-        if (tap.el.getAttribute("data-act") === "toggleTuckComposer") toggleTuckComposer();
+        var act = tap.el.getAttribute("data-act");
+        if (act === "openPhoneCompose") openPhoneComposeFromReading();
+        else if (act === "toggleTuckComposer") toggleTuckComposer();
         else submitCurrentRemoteReply();
       }, { capture: true, passive: false });
     }
@@ -8347,10 +8443,14 @@
   function closeRemoteView(fromPopState) {
     if (!remoteState.activeView) return;
     hideSlashMenu();
-    clearPhoneComposerCollapseTimer();
-    phoneComposerExpanded = false;
-    phoneTuck.expanded = phoneTuck.active = false;
-    if (convOverlayEl) convOverlayEl.classList.remove("loa-kbd-tucked");
+    clearPhoneHwTimer();
+    clearPhonePillTimer();
+    phoneComp.wantExpanded = phoneComp.hwFallback = false;
+    phoneComp.pillText = "";
+    phoneComp.mode = "reading";
+    if (convOverlayEl) {
+      for (var ci = 0; ci < PHONE_COMP_MODES.length; ci++) convOverlayEl.classList.remove("loa-c-" + PHONE_COMP_MODES[ci]);
+    }
     flushPersistedRemoteState();
     var wasConv = remoteState.activeView.kind === "conversation";
     var hadPush = remoteState.pushedHistory;
@@ -8932,7 +9032,7 @@
   });
 
   document.addEventListener("selectionchange", function () {
-    var active = phoneTuck.active && document.activeElement;
+    var active = phoneComp.mode === "typing" && document.activeElement;
     if (active && active.getAttribute && active.getAttribute("data-remote-draft") === "1") renderPhoneTuckLine(active);
   });
 
@@ -8953,11 +9053,10 @@
 
   document.addEventListener("focusin", function (e) {
     var t = e.target;
-    if (!t || !t.getAttribute || t.getAttribute("data-remote-draft") !== "1") return;
-    if (!isTouchPhoneMode()) return;
-    clearPhoneComposerCollapseTimer();
-    phoneComposerExpanded = true;
-    phoneTuck.expanded = false;
+    if (!t || !t.getAttribute || t.getAttribute("data-remote-draft") !== "1" || !isTouchPhoneMode()) return;
+    phoneComp.wantExpanded = false;
+    phoneComp.hwFallback = false;
+    armPhoneHwFallback(t);
     syncPhoneComposerHeight(t);
   });
 
@@ -8966,16 +9065,14 @@
     if (t && t.getAttribute && t.getAttribute("data-remote-draft") === "1") {
       flushPersistedRemoteState();
       if (isTouchPhoneMode()) {
-        if (phoneTuck.active) syncPhoneComposerHeight(t);
-        clearPhoneComposerCollapseTimer();
-        phoneComposerCollapseTimer = setTimeout(function () {
-          phoneComposerCollapseTimer = null;
+        setTimeout(function () {
           if (document.activeElement !== t) {
-            phoneComposerExpanded = false;
-            phoneTuck.expanded = false;
+            clearPhoneHwTimer();
+            phoneComp.wantExpanded = false;
+            phoneComp.hwFallback = false;
             syncPhoneComposerHeight(t);
           }
-        }, 200);
+        }, 0);
       }
     }
   });
@@ -9079,9 +9176,20 @@
       maxHeightByWidth[wKey] - nextH >= 100 ||
       (screenRefH > 0 && screenRefH - nextH >= Math.max(150, Math.round(screenRefH * 0.3)))
     );
-    if (isKbdOpen !== phoneTuck.kbdOpen) phoneTuck.expanded = false;
-    phoneTuck.kbdOpen = isKbdOpen;
+    var wasKbdOpen = phoneComp.kbdOpen;
+    phoneComp.kbdOpen = isKbdOpen;
     var vvAnchor = isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden ? captureTranscriptAnchor() : null;
+    if (isKbdOpen) {
+      clearPhoneHwTimer();
+      phoneComp.hwFallback = false;
+    } else if (wasKbdOpen) {
+      phoneComp.wantExpanded = false;
+      phoneComp.hwFallback = false;
+      var curTa = convOverlayEl && !convOverlayEl.hidden && convOverlayEl.querySelector(".loa-reply-textarea");
+      if (curTa && document.activeElement === curTa) {
+        try { curTa.blur(); } catch (_e) {}
+      }
+    }
     if (document.documentElement) document.documentElement.classList.toggle("loa-kbd-open", isKbdOpen);
     if (document.body) document.body.classList.toggle("loa-kbd-open", isKbdOpen);
     if (nextH !== lastVvHeight || nextTop !== lastVvOffsetTop) {

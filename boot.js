@@ -333,6 +333,9 @@
       if (root.__LOA_UI__ && typeof root.__LOA_UI__.setStyle === "function") {
         root.__LOA_UI__.setStyle(currentStyle);
       }
+      if (root.__LOA_ADAPTER__ && typeof root.__LOA_ADAPTER__.postMessage === "function") {
+        root.__LOA_ADAPTER__.postMessage({ type: "setUiStyle", style: currentStyle });
+      }
       syncThemeColor();
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(syncThemeColor);

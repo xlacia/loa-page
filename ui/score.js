@@ -1965,8 +1965,8 @@
         h += "</div>";
       }
     } else if (activeTab === "evidence") {
-      var exps = Array.isArray(r.experiments) ? r.experiments : [];
-      var evs = Array.isArray(r.evidence) ? r.evidence : [];
+      var exps = Array.isArray(cached && cached.experiments) ? cached.experiments : Array.isArray(r.experiments) ? r.experiments : [];
+      var evs = Array.isArray(cached && cached.evidence) ? cached.evidence : Array.isArray(r.evidence) ? r.evidence : [];
       h += '<div class="rt-sub">';
       exps.forEach(function (ex) {
         h += "<div><b>" + escapeHtml(ex.id || "") + "</b> " + escapeHtml(ex.title || ex.whatToRun || "") + " (" + escapeHtml(ex.status || "") + ")</div>";
@@ -1979,17 +1979,18 @@
       }
       h += "</div>";
     } else if (activeTab === "cost") {
+      var costParts = Array.isArray(cached && cached.participants) ? cached.participants : Array.isArray(r.participants) ? r.participants : [];
       h += '<div class="rt-sub">';
       h += "<div>合计：" + escapeHtml(r.costSummaryText || "未知") + "</div>";
       if (r.projectedNextRoundText) {
         h += "<div>下轮预估：" + escapeHtml(r.projectedNextRoundText) + "</div>";
       }
-      (r.participants || []).forEach(function (pt) {
+      costParts.forEach(function (pt) {
         h += "<div>" + escapeHtml(pt.participantId) + " (" + escapeHtml(CLI_LABELS[pt.cli] || pt.cli) + ")：" + escapeHtml(pt.costText || "未知") + "</div>";
       });
       h += "</div>";
     } else if (activeTab === "participants") {
-      var parts = Array.isArray(r.participants) ? r.participants : [];
+      var parts = Array.isArray(cached && cached.participants) ? cached.participants : Array.isArray(r.participants) ? r.participants : [];
       var selPid =
         (rtUi && rtUi.selectedParticipants && rtUi.selectedParticipants[r.id]) ||
         (parts[0] && parts[0].participantId) ||
@@ -2028,9 +2029,10 @@
     }
 
     var extraActs = "";
+    var contCmd = (cached && cached.continuationCommand) || r.continuationCommand || "";
     if (isLive) {
-      if (r.continuationCommand) {
-        extraActs += '<button class="lnk" data-act="roundtableCopyCmd" data-cmd="' + escapeHtml(r.continuationCommand) + '">复制续跑命令</button>';
+      if (contCmd) {
+        extraActs += '<button class="lnk" data-act="roundtableCopyCmd" data-cmd="' + escapeHtml(contCmd) + '">复制续跑命令</button>';
       }
       if (!q.over) {
         extraActs +=
@@ -3343,10 +3345,14 @@
         );
       }).join("");
 
+      var olderBeyond24h =
+        prepared.model && prepared.model.olderWorksByCard && Number(prepared.model.olderWorksByCard[c.id])
+          ? Number(prepared.model.olderWorksByCard[c.id])
+          : 0;
       var noteText = (st.notes && st.notes[c.id]) || c.note || "";
       h +=
         '<div class="foot">' +
-        tabBtn("old", "更早", old.length) +
+        tabBtn("old", "更早", old.length + olderBeyond24h) +
         tabBtn("rt", "圆桌", rt.length) +
         tabBtn("hand", "交接", hd.length) +
         '<button data-act="note" data-id="' + escapeHtml(c.id) + '" data-card-id="' + escapeHtml(c.id) + '">' +
@@ -3356,7 +3362,8 @@
         var olderCmds = old.filter(function (w) { return w.role === "commander"; });
         h += (olderCmds.length ? '<div class="beads list">' + renderBeads(olderCmds, true, prepared, T, st) + "</div>" : "") +
           renderWorkerGroup(old.filter(function (w) { return w.role !== "commander"; }), prepared, T, st) +
-          old.map(function (w) { return st.open === "side " + w.key ? renderDetailHtml(w.key, prepared, T, st) : ""; }).join("");
+          old.map(function (w) { return st.open === "side " + w.key ? renderDetailHtml(w.key, prepared, T, st) : ""; }).join("") +
+          (olderBeyond24h > 0 ? '<div class="line1 soft">另有 ' + olderBeyond24h + " 个 24 小时前已结束的任务</div>" : "");
       }
       if (cardTab === "rt") {
         h += rt.map(function (r) {

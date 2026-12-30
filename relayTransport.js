@@ -460,6 +460,7 @@
     var cameraStream = null;
     var cameraScanTimer = null;
     var latestSnapshot = null;
+    var latestMergedState = null;
     var latestQuota = null;
     var convKeyToSessionKey = {};
     var sessionKeyToConvKey = {};
@@ -482,7 +483,18 @@
     var pcSupportsRouteMapV2 = null;
     var pcSupportsRouteMapV3 = null;
     var pcSupportsRouteMapMulti = null;
-    var ROUTE_MAP_FEATURES = ["route_map", "route_map_v2", "route_map_v3", "route_map_multi"];
+    var pcSupportsDetailFetch = false;
+    var pcSupportsMergedState = false;
+    var mergedSubscribedOnConn = false;
+    var pendingDetailRequests = {};
+    var PHONE_FEATURES = [
+      "route_map",
+      "route_map_v2",
+      "route_map_v3",
+      "route_map_multi",
+      "detail_fetch",
+      "merged_state",
+    ];
     var routeMapHistDepth = 0; // 0 = closed, 1 = map open, 2 = map + pane open
     var ignoringNextPop = false;
     var openOpSeq = 0;
@@ -2235,7 +2247,12 @@
       activeRelayGate = null;
       writeCachedRelayGate(null);
       latestSnapshot = null;
+      latestMergedState = null;
+      latestQuota = null;
       lastCommittedSnap = null;
+      mergedSubscribedOnConn = false;
+      pcSupportsDetailFetch = false;
+      pcSupportsMergedState = false;
       clearConnLiveState();
       syncSnapshotSigs = Object.create(null);
       convCacheChains = Object.create(null);
@@ -2601,11 +2618,96 @@
       if (latestSnapshot && !(opts && opts.skipEmit)) emitRemoteLive(opts);
     }
 
+    function getActiveUiStyle() {
+      var ds =
+        typeof document !== "undefined" && document.documentElement
+          ? document.documentElement.dataset.uiStyle
+          : "";
+      if (ds === "merged" || ds === "score") return ds;
+      var vs = root.LoaSnapshotModel && root.LoaSnapshotModel.viewState ? root.LoaSnapshotModel.viewState.get() : null;
+      if (vs && (vs.uiStyle === "merged" || vs.uiStyle === "score")) return vs.uiStyle;
+      return ctx && ctx.params && ctx.params.style === "merged" ? "merged" : "score";
+    }
+
+    async function sendMergedRequest(styleOpt) {
+      if (!wsOpen || !pcOnline || !peer || !pcSupportsMergedState) return;
+      var style = styleOpt === "merged" || styleOpt === "score" ? styleOpt : getActiveUiStyle();
+      if (style !== "merged" && !mergedSubscribedOnConn) return;
+      var vs = root.LoaSnapshotModel && root.LoaSnapshotModel.viewState ? root.LoaSnapshotModel.viewState.get() : null;
+      var payload =
+        style === "merged"
+          ? {
+              v: 1,
+              request_id: "mrg_" + Date.now(),
+              style: "merged",
+              timelineWindowHours: vs ? vs.timelineWindowHours : 6,
+              finishedExpanded: Boolean(vs && vs.finishedExpanded),
+              finishedByNode: vs && vs.finishedByNode ? Object.assign({}, vs.finishedByNode) : {},
+              treeExpanded: vs && vs.treeExpanded ? Object.assign({}, vs.treeExpanded) : {},
+              rtExpandedIds: vs && Array.isArray(vs.rtExpandedIds) ? vs.rtExpandedIds.slice() : [],
+              quotaCollapsed: Boolean(vs && vs.quotaCollapsed),
+              roundtablesCollapsed: vs ? Boolean(vs.roundtablesCollapsed) : null,
+              compact: Boolean(vs && vs.compact),
+              timelineStyle: vs ? vs.timelineStyle : "color",
+              timelineUnit: vs ? vs.timelineUnit : "wpm",
+            }
+          : { v: 1, style: "score" };
+      mergedSubscribedOnConn = style === "merged";
+      try {
+        var envs = await peer.seal("merged_request", payload);
+        schedulePersistPeerState();
+        for (var i = 0; i < envs.length; i++) {
+          sendWsJson({ type: "envelope", envelope: envs[i] });
+        }
+      } catch (_e) {}
+    }
+
+    function sendDetailRequestToPc(msg, isTaskModal) {
+      if (!wsOpen || !pcOnline || !peer || !pcSupportsDetailFetch || !msg) return false;
+      var itemId = String(msg.itemId || "");
+      var itemKind =
+        msg.itemKind ||
+        (itemId.indexOf("task:") === 0 ? "task" : itemId.indexOf("rt:") === 0 ? "roundtable" : "conversation");
+      var reqId = "det_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+      var reqPayload = {
+        v: 1,
+        request_id: reqId,
+        itemKind: itemKind,
+        itemId: itemId,
+      };
+      if (msg.sessionKey) reqPayload.sessionKey = String(msg.sessionKey);
+      if (msg.taskId) reqPayload.taskId = String(msg.taskId);
+      if (msg.rtId || msg.roundtableId) reqPayload.roundtableId = String(msg.rtId || msg.roundtableId);
+      pendingDetailRequests[reqId] = {
+        isTaskModal: Boolean(isTaskModal),
+        taskId: msg.taskId ? String(msg.taskId) : "",
+        timer: setTimeout(function () {
+          delete pendingDetailRequests[reqId];
+        }, 20000),
+      };
+      void (async function () {
+        try {
+          var envs = await peer.seal("detail_request", reqPayload);
+          schedulePersistPeerState();
+          for (var i = 0; i < envs.length; i++) {
+            sendWsJson({ type: "envelope", envelope: envs[i] });
+          }
+        } catch (_e) {
+          var ent = pendingDetailRequests[reqId];
+          if (ent) {
+            clearTimeout(ent.timer);
+            delete pendingDetailRequests[reqId];
+          }
+        }
+      })();
+      return true;
+    }
+
     function emitSnapshotToUiSync(snapshot, opts) {
       latestSnapshot = snapshot;
       var mergedModel = mergeQuotaIntoScoreModel(snapshot.model, snapshot.health);
       var payload = root.LoaSnapshotModel
-        ? root.LoaSnapshotModel.buildStatePayloadFromScore(mergedModel, snapshot.sessions)
+        ? root.LoaSnapshotModel.composeStatePayload(mergedModel, latestMergedState)
         : { score: mergedModel };
       ctx.emit({ type: "state", payload: payload });
       emitRemoteLive(opts);
@@ -2684,6 +2786,14 @@
       if (cachedQuota && cachedQuota.v === 1) {
         latestQuota = cachedQuota;
         ctx.emit({ type: "remote.quota", quota: cachedQuota });
+      }
+      var cachedMerged = await idbGet(db, "kv", "latest_merged_state").catch(function () { return null; });
+      if (
+        cachedMerged &&
+        cachedMerged.payload &&
+        (!peer || !peer.session || Number(cachedMerged.pairingGen || 0) === Number(peer.session.pairingGen || 0))
+      ) {
+        latestMergedState = cachedMerged.payload;
       }
       var snapWrap = await idbGet(db, "snapshots", "latest").catch(function () { return null; });
       if (snapWrap && snapWrap.snapshot) {
@@ -2924,6 +3034,7 @@
       clearConnLiveState();
       flushPendingOpenSendTiming("drop");
       pushKeysSyncedForConn = false;
+      mergedSubscribedOnConn = false;
       receiptSyncInFlight = false;
       receiptSyncTargetSeq = 0;
       receiptSyncBatchFailed = false;
@@ -2964,7 +3075,7 @@
     async function sendSignedHello(includeCaps) {
       if (!wsOpen || !peer) return;
       var encs = getSupportedEncodings();
-      var feats = ROUTE_MAP_FEATURES.slice();
+      var feats = PHONE_FEATURES.slice();
       if (includeCaps) {
         sendWsJson({ type: "client_capabilities", capabilities: { encodings: encs, features: feats } });
       }
@@ -3535,6 +3646,14 @@
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_v3") >= 0;
           pcSupportsRouteMapMulti =
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_multi") >= 0;
+          pcSupportsDetailFetch =
+            Array.isArray(peerHello.features) && peerHello.features.indexOf("detail_fetch") >= 0;
+          pcSupportsMergedState =
+            Array.isArray(peerHello.features) && peerHello.features.indexOf("merged_state") >= 0;
+          mergedSubscribedOnConn = false;
+          if (pcSupportsMergedState && getActiveUiStyle() === "merged") {
+            void sendMergedRequest("merged");
+          }
           var helloCoord = {
             pairingGen: Number(opened.hdr.pairing_gen || (peer.session ? peer.session.pairingGen : 0)),
             streamEpoch: Number(peerHello.stream_epoch || opened.hdr.stream_epoch || 0),
@@ -3588,6 +3707,50 @@
         if (opened.type === "commands_list") {
           if (opened.payload && opened.payload.v === 1) {
             ctx.emit({ type: "remote.commandsList", data: opened.payload });
+          }
+          return;
+        }
+
+        if (opened.type === "detail_result") {
+          var detWrap = opened.payload || {};
+          var detReqId = typeof detWrap.request_id === "string" ? detWrap.request_id : "";
+          var detEntry = detReqId ? pendingDetailRequests[detReqId] : null;
+          if (detEntry) {
+            clearTimeout(detEntry.timer);
+            delete pendingDetailRequests[detReqId];
+          }
+          var detObj = detWrap.detail && typeof detWrap.detail === "object" ? detWrap.detail : null;
+          if (detObj) {
+            if (detEntry && detEntry.isTaskModal && root.LoaSnapshotModel && typeof root.LoaSnapshotModel.updatePhoneTaskResultModal === "function") {
+              root.LoaSnapshotModel.updatePhoneTaskResultModal(
+                detEntry.taskId,
+                detObj,
+                latestSnapshot ? latestSnapshot.model : null
+              );
+            } else {
+              ctx.emit(detObj);
+            }
+          }
+          return;
+        }
+
+        if (opened.type === "merged_state") {
+          var mWrap = opened.payload || {};
+          if (mWrap.v === 1 && mWrap.payload && typeof mWrap.payload === "object") {
+            latestMergedState = mWrap.payload;
+            if (db && peer && peer.session) {
+              void idbPut(db, "kv", "latest_merged_state", {
+                pairingGen: Number(peer.session.pairingGen || 0),
+                payload: latestMergedState,
+              }).catch(function () {});
+            }
+            if (latestSnapshot) {
+              emitSnapshotToUiSync(latestSnapshot, {
+                online: pcOnline && wsOpen,
+                stale: false,
+                suppressAutoOpen: true,
+              });
+            }
           }
           return;
         }
@@ -5340,9 +5503,32 @@
             openRouteMap: function (cardId) {
               void openPhoneRouteMap(cardId);
             },
+            requestDetailFromPc: function (detailMsg, isTaskModal) {
+              return sendDetailRequestToPc(detailMsg, isTaskModal);
+            },
+            onMergedPrefsChanged: function () {
+              if (getActiveUiStyle() === "merged") {
+                void sendMergedRequest("merged");
+              }
+            },
             onStyleChanged: function (nextStyle) {
               if (root.LoaRemoteApp && typeof root.LoaRemoteApp.syncStyleUi === "function") {
                 root.LoaRemoteApp.syncStyleUi(nextStyle);
+              }
+              if (nextStyle === "merged") {
+                if (wsOpen && pcOnline && peer && pcSupportsMergedState) {
+                  void sendMergedRequest("merged");
+                } else if (!latestMergedState) {
+                  root.LoaSnapshotModel.showPhoneToast(
+                    ctx.emit,
+                    wsOpen && pcOnline && !pcSupportsMergedState
+                      ? "电脑端版本较旧，请更新电脑端或使用总谱视图"
+                      : "当前离线且暂无紧凑视图缓存，上线后将自动同步",
+                    "warn"
+                  );
+                }
+              } else {
+                void sendMergedRequest("score");
               }
             },
           });

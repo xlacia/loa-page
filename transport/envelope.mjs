@@ -300,7 +300,14 @@ export class TransportPeer {
   }
 
   async cardKey(cardId, schemaVersion = 1, mapId = "") {
-    const prefix = schemaVersion === 3 ? "map3:" : schemaVersion === 2 ? "map2:" : "map:";
+    const prefix =
+      schemaVersion === 4
+        ? "map4:"
+        : schemaVersion === 3
+          ? "map3:"
+          : schemaVersion === 2
+            ? "map2:"
+            : "map:";
     const cleanMap = typeof mapId === "string" ? mapId.trim() : "";
     const keyId = cleanMap ? `${cardId}@${cleanMap}` : cardId;
     return computeConvKey(this.session.tagKey, `${prefix}${keyId}`);
@@ -371,7 +378,14 @@ export class TransportPeer {
       };
     }
     if (type === "route_map_request" && payload.card_id) {
-      const sv = payload.schema_version === 3 ? 3 : payload.schema_version === 2 ? 2 : 1;
+      const sv =
+        payload.schema_version === 4
+          ? 4
+          : payload.schema_version === 3
+            ? 3
+            : payload.schema_version === 2
+              ? 2
+              : 1;
       const cardKey = await this.cardKey(payload.card_id, sv, payload.map_id || "");
       const meta = { card_key: cardKey };
       if (payload.request_id) {
@@ -380,7 +394,14 @@ export class TransportPeer {
       return meta;
     }
     if (type === "route_map_page" && payload.card_id) {
-      const sv = payload.schema_version === 3 ? 3 : payload.schema_version === 2 ? 2 : 1;
+      const sv =
+        payload.schema_version === 4
+          ? 4
+          : payload.schema_version === 3
+            ? 3
+            : payload.schema_version === 2
+              ? 2
+              : 1;
       const cardKey = await this.cardKey(payload.card_id, sv, payload.map_id || "");
       const meta = {
         card_key: cardKey,
@@ -392,7 +413,7 @@ export class TransportPeer {
       return meta;
     }
     if (type === "route_map_asset_request" && payload.card_id && payload.figure_id) {
-      const sv = payload.schema_version === 2 ? 2 : 3;
+      const sv = payload.schema_version === 4 ? 4 : payload.schema_version === 2 ? 2 : 3;
       const cardKey = await this.cardKey(payload.card_id, sv, payload.map_id || "");
       const assetKey = await this.assetKey(payload.card_id, payload.figure_id, payload.sha256 || "", payload.map_id || "");
       const meta = { card_key: cardKey, asset_key: assetKey };
@@ -402,7 +423,7 @@ export class TransportPeer {
       return meta;
     }
     if (type === "route_map_asset_page" && payload.card_id && payload.figure_id) {
-      const sv = payload.schema_version === 2 ? 2 : 3;
+      const sv = payload.schema_version === 4 ? 4 : payload.schema_version === 2 ? 2 : 3;
       const cardKey = await this.cardKey(payload.card_id, sv, payload.map_id || "");
       const assetKey = await this.assetKey(payload.card_id, payload.figure_id, payload.sha256 || "", payload.map_id || "");
       const meta = { card_key: cardKey, asset_key: assetKey };
@@ -728,7 +749,8 @@ export class TransportPeer {
       if (
         payload.action === "reply_to_session" ||
         payload.action === "open_session" ||
-        payload.action === "message_task_round"
+        payload.action === "message_task_round" ||
+        payload.action === "adopt_map_change"
       ) {
         if (
           payload.machine_id !== this.session.machineId ||

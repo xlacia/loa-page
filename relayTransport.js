@@ -472,9 +472,12 @@
     var pendingRouteMapAssetRequests = {};
     var activeRouteMapCardId = null;
     var activeRouteMapId = "";
+    var activeRouteMapSnapSig = "";
     var activeRouteMapReqSeq = 0;
     var lastRouteMapIdByCard = {};
     var activeRouteMapCtrl = null;
+    var pendingAdoptWaiters = {};
+    var pendingAdoptReplyIdByKey = {};
     var routeMapAssetsPromise = null;
     var relaySupportsRouteMap = false;
     var relaySupportsRouteMapAssets = false;
@@ -482,6 +485,7 @@
     var pcSupportsRouteMap = null; // null = unknown (pre-hello), true/false after PC hello
     var pcSupportsRouteMapV2 = null;
     var pcSupportsRouteMapV3 = null;
+    var pcSupportsRouteMapV4 = null;
     var pcSupportsRouteMapMulti = null;
     var pcSupportsDetailFetch = false;
     var pcSupportsMergedState = false;
@@ -491,6 +495,7 @@
       "route_map",
       "route_map_v2",
       "route_map_v3",
+      "route_map_v4",
       "route_map_multi",
       "detail_fetch",
       "merged_state",
@@ -1426,6 +1431,7 @@
         var sendMapId = cleanMap && pcSupportsRouteMapMulti !== false ? cleanMap : "";
         var reqPayload = {
           v: 1,
+          schema_version: 4,
           request_id: reqId,
           card_id: cleanCard,
           ...(sendMapId ? { map_id: sendMapId } : {}),
@@ -1433,7 +1439,7 @@
           sha256: cleanSha || undefined,
         };
         var reqMeta = {
-          card_key: await peer.cardKey(cleanCard, 3, sendMapId),
+          card_key: await peer.cardKey(cleanCard, 4, sendMapId),
           asset_key: await peer.assetKey(cleanCard, cleanFig, cleanSha, sendMapId),
           request_id: reqId,
         };
@@ -1513,6 +1519,7 @@
       activeRouteMapCtrl = null;
       activeRouteMapCardId = null;
       activeRouteMapId = "";
+      activeRouteMapSnapSig = "";
       activeRouteMapReqSeq += 1;
       if (overlay) {
         overlay.hidden = true;
@@ -1560,7 +1567,7 @@
         );
         return;
       }
-      if (page.exists && page.map && page.map.schema_version !== 3) {
+      if (page.exists && page.map && page.map.schema_version !== 4) {
         renderRouteMapOverlayStatus(
           page.card_name || page.card_id,
           "当前决策图为旧版格式，请更新电脑端后重试。"
@@ -1582,6 +1589,9 @@
             onSelectMap: function (nextMapId) {
               void openPhoneRouteMap(page.card_id, nextMapId, true);
             },
+            onAdoptChange: function (adoptPayload) {
+              return submitPhoneRouteMapAdopt(adoptPayload);
+            },
             onFetchFigure: function (figureId, sha256, figMapId) {
               return fetchPhoneRouteMapFigure(page.card_id, figureId, sha256, figMapId !== undefined ? figMapId : activeRouteMapId);
             },
@@ -1599,6 +1609,81 @@
       } catch (_e) {
         renderRouteMapOverlayStatus(page.card_name || page.card_id, "决策图组件加载失败，请重试。");
       }
+    }
+
+    function snapshotMapSigForCard(snap, cardId) {
+      if (!snap || !snap.model || !Array.isArray(snap.model.cards) || !cardId) return "";
+      var c = snap.model.cards.find(function (x) { return x && x.id === cardId; });
+      if (!c) return "";
+      return String(c.map_revision || 0) + ":" + String(c.map_pending_proposals || 0);
+    }
+
+    function submitPhoneRouteMapAdopt(payload) {
+      if (locked || revoked) {
+        return Promise.resolve({ ok: false, error: "locked", message: "请先解锁手机页面后再采纳。" });
+      }
+      if (!wsOpen || !pcOnline || !peer || peer.revoked || !latestSnapshot) {
+        return Promise.resolve({ ok: false, error: "offline", message: "当前未连上电脑，离线时不能采纳，请连上后再试。" });
+      }
+      var cid = String((payload && payload.cardId) || activeRouteMapCardId || "").trim();
+      var mid = String((payload && payload.mapId) || activeRouteMapId || "").trim();
+      var chId = String((payload && payload.changeId) || "").trim();
+      var mrev = Math.trunc(Number((payload && payload.mapRevision) || 0));
+      var crev = Math.trunc(Number((payload && payload.changeRevision) || 0));
+      if (!cid || !chId || mrev < 1 || crev < 1) {
+        return Promise.resolve({ ok: false, error: "adopt_failed", message: "采纳参数无效，请刷新页面后重试。" });
+      }
+      var idempKey = cid + "|" + mid + "|" + chId + "|" + mrev + "|" + crev;
+      var replyId = pendingAdoptReplyIdByKey[idempKey];
+      if (!replyId) {
+        replyId = "adopt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10);
+        pendingAdoptReplyIdByKey[idempKey] = replyId;
+      }
+      var nowMs = Date.now();
+      var op = {
+        v: 1,
+        action: "adopt_map_change",
+        reply_id: replyId,
+        machine_id: String(latestSnapshot.machine_id || (peer.session && peer.session.machineId) || ""),
+        store_id: String(latestSnapshot.store_id || (peer.session && peer.session.storeId) || ""),
+        created_at: new Date(nowMs).toISOString(),
+        expires_at: new Date(nowMs + 120000).toISOString(),
+        card_id: cid,
+        ...(mid ? { map_id: mid } : {}),
+        change_id: chId,
+        map_revision: mrev,
+        change_revision: crev,
+      };
+      return new Promise(function (resolve) {
+        var timer = setTimeout(function () {
+          if (!pendingAdoptWaiters[replyId]) return;
+          delete pendingAdoptWaiters[replyId];
+          resolve({ ok: false, error: "timeout", message: "等待电脑确认超时，请检查连接后重试（重复点击不会重复采纳）。" });
+        }, 15000);
+        pendingAdoptWaiters[replyId] = {
+          cardId: cid,
+          mapId: mid,
+          idempKey: idempKey,
+          timer: timer,
+          resolve: resolve,
+        };
+        (async function () {
+          try {
+            var envs = await peer.seal("operation", op);
+            schedulePersistPeerState();
+            for (var i = 0; i < envs.length; i++) {
+              sendWsJson({ type: "envelope", envelope: envs[i] });
+            }
+          } catch (_e) {
+            var w = pendingAdoptWaiters[replyId];
+            if (w) {
+              clearTimeout(w.timer);
+              delete pendingAdoptWaiters[replyId];
+            }
+            resolve({ ok: false, error: "seal_failed", message: "发送加密采纳指令失败，请重试。" });
+          }
+        })();
+      });
     }
 
     async function openPhoneRouteMap(cardId, requestedMapId, isSwitch) {
@@ -1623,6 +1708,7 @@
       var reqSeq = ++activeRouteMapReqSeq;
       activeRouteMapCardId = cleanCard;
       activeRouteMapId = targetMapId;
+      activeRouteMapSnapSig = snapshotMapSigForCard(latestSnapshot, cleanCard);
       lastRouteMapIdByCard[cleanCard] = targetMapId;
 
       if (!isSwitch) {
@@ -1643,7 +1729,7 @@
 
       var cached = await getCachedRouteMap(cleanCard, targetMapId);
       if (activeRouteMapCardId !== cleanCard || activeRouteMapReqSeq !== reqSeq) return;
-      if (cached && cached.card_id === cleanCard && (!cached.exists || (cached.map && cached.map.schema_version === 3))) {
+      if (cached && cached.card_id === cleanCard && (!cached.exists || (cached.map && cached.map.schema_version === 4))) {
         await mountOrUpdatePhoneRouteMap(cached, Boolean(isSwitch));
         // If offline, stop here — cached map is already rendered read-only.
         if (!wsOpen || (!pcOnline && !relaySupportsRouteMap)) {
@@ -1651,7 +1737,7 @@
         }
       }
 
-      if (pcOnline && pcSupportsRouteMapV3 === false && !cached) {
+      if (pcOnline && pcSupportsRouteMapV4 === false && !cached) {
         renderRouteMapOverlayStatus(cardName, "当前电脑端版本暂不支持新版决策图，请更新电脑端。");
         return;
       }
@@ -1667,7 +1753,7 @@
       var sendMapId = targetMapId && pcSupportsRouteMapMulti !== false ? targetMapId : "";
       var reqPayload = {
         v: 1,
-        schema_version: 3,
+        schema_version: 4,
         request_id: reqId,
         card_id: cleanCard,
         ...(sendMapId ? { map_id: sendMapId } : {}),
@@ -1693,7 +1779,7 @@
 
       try {
         var reqMeta = {
-          card_key: await peer.cardKey(cleanCard, 3, sendMapId),
+          card_key: await peer.cardKey(cleanCard, 4, sendMapId),
           request_id: reqId,
         };
         var envs = await peer.seal("route_map_request", reqPayload, { meta: reqMeta });
@@ -2718,6 +2804,14 @@
       if (!hasEmittedFirstSnapshot) {
         hasEmittedFirstSnapshot = true;
       }
+      // On-open / on-change traffic rule: only refresh map when overlay IS open AND this card's map changed.
+      if (activeRouteMapCardId && wsOpen && pcOnline) {
+        var nextSig = snapshotMapSigForCard(snapshot, activeRouteMapCardId);
+        if (nextSig && nextSig !== activeRouteMapSnapSig) {
+          activeRouteMapSnapSig = nextSig;
+          void openPhoneRouteMap(activeRouteMapCardId, activeRouteMapId, true);
+        }
+      }
       schedulePostSnapshotPushCheck();
     }
 
@@ -3644,6 +3738,8 @@
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_v2") >= 0;
           pcSupportsRouteMapV3 =
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_v3") >= 0;
+          pcSupportsRouteMapV4 =
+            Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_v4") >= 0;
           pcSupportsRouteMapMulti =
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_multi") >= 0;
           pcSupportsDetailFetch =
@@ -3915,6 +4011,41 @@
 
         if (opened.type === "receipt") {
           var rcpt = opened.payload;
+          var adoptWaiter = rcpt && rcpt.reply_id ? pendingAdoptWaiters[rcpt.reply_id] : null;
+          if (
+            adoptWaiter &&
+            (rcpt.state === "confirmed" ||
+              rcpt.state === "rejected" ||
+              rcpt.state === "expired" ||
+              rcpt.state === "cancelled")
+          ) {
+            clearTimeout(adoptWaiter.timer);
+            delete pendingAdoptWaiters[rcpt.reply_id];
+            delete pendingAdoptReplyIdByKey[adoptWaiter.idempKey];
+            if (rcpt.state === "confirmed") {
+              adoptWaiter.resolve({ ok: true, message: rcpt.detail || "已采纳。" });
+              if (activeRouteMapCardId === adoptWaiter.cardId) {
+                void openPhoneRouteMap(adoptWaiter.cardId, adoptWaiter.mapId, true);
+              }
+            } else {
+              var failMsg =
+                (typeof rcpt.detail === "string" && rcpt.detail.trim()) ||
+                (rcpt.reason === "stale_preview"
+                  ? "决策图或改动已更新，请刷新后再采纳。"
+                  : rcpt.reason === "premise_conflict"
+                    ? "该改动与前提冲突，不能采纳。"
+                    : rcpt.reason === "incomplete_path"
+                      ? "路径尚不完整，不能采纳。"
+                      : rcpt.reason === "retest_required"
+                        ? "对照已换，重测后再采纳。"
+                        : rcpt.reason === "adoption_in_progress"
+                          ? "上一条改动尚未落实，完成后才能采纳下一条。"
+                          : rcpt.reason === "branch_required"
+                            ? "请先在电脑端设置本线推送分支。"
+                            : "采纳未通过，请刷新后重试。");
+              adoptWaiter.resolve({ ok: false, error: rcpt.reason || rcpt.state, message: failMsg });
+            }
+          }
           // Show receipt immediately BEFORE IndexedDB write, then commit receipt + outbox + cursor atomically!
           if (!root.LoaSnapshotModel || !root.LoaSnapshotModel.handleOpenReceipt(rcpt, ctx.emit)) {
             ctx.emit({ type: "remote.receipt", receipt: rcpt });

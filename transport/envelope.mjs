@@ -48,7 +48,6 @@ export const MESSAGE_TYPES = Object.freeze([
   "hello",
   "heartbeat",
   "snapshot",
-  "history_manifest",
   "conversation_request",
   "conversation_page",
   "conversation_update",
@@ -59,6 +58,8 @@ export const MESSAGE_TYPES = Object.freeze([
   "error",
   "quota_update",
   "push_key_sync",
+  "push_test_request",
+  "push_test_result",
   "commands_request",
   "commands_list",
   "route_map_request",
@@ -74,7 +75,6 @@ const MESSAGE_TYPE_SET = new Set(MESSAGE_TYPES);
 const COMPRESSIBLE_TYPES = new Set([
   "snapshot",
   "stream_reset",
-  "history_manifest",
   "conversation_page",
   "conversation_update",
   "route_map_page",
@@ -125,7 +125,6 @@ async function gzipDecompress(bytes, maxBytes = MAX_DECOMPRESSED_BYTES) {
 // Types eligible for offline relay cache / sync reads outside the live sliding window.
 const CACHEABLE_TYPES = new Set([
   "snapshot",
-  "history_manifest",
   "conversation_page",
   "receipt",
   "quota_update",
@@ -137,12 +136,12 @@ const CACHEABLE_TYPES = new Set([
 const PC_ONLY_TYPES = new Set([
   "revoke",
   "snapshot",
-  "history_manifest",
   "conversation_page",
   "conversation_update",
   "receipt",
   "stream_reset",
   "quota_update",
+  "push_test_result",
   "commands_list",
   "route_map_page",
   "route_map_asset_page",
@@ -154,6 +153,7 @@ const PHONE_ONLY_TYPES = new Set([
   "operation",
   "receipt_sync",
   "push_key_sync",
+  "push_test_request",
   "commands_request",
   "route_map_request",
   "route_map_asset_request",
@@ -168,7 +168,6 @@ function assertSafeMeta(meta) {
   }
   const allowedKeys = new Set([
     "snapshot_rev",
-    "manifest_rev",
     "conv_key",
     "page_key",
     "page_tag",
@@ -313,9 +312,6 @@ export class TransportPeer {
     }
     if (type === "snapshot" && Number.isInteger(payload.rev)) {
       return { snapshot_rev: payload.rev };
-    }
-    if (type === "history_manifest" && Number.isInteger(payload.rev)) {
-      return { manifest_rev: payload.rev };
     }
     if (type === "conversation_page" && payload.session_key && payload.transcript_epoch) {
       const ck = await this.convKey(payload.session_key);

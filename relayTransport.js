@@ -443,10 +443,15 @@
     var revoked = false;
     var idleLockMs = DEFAULT_IDLE_LOCK_MS;
     var awaySinceMs = null;
-    var lastReceiptRelaySeq = 0;
     var persistedReceiptRelaySeq = 0;
     var receiptTxChain = Promise.resolve();
-    var liveStateConfirmedForConn = false;
+    var receiptSyncInFlight = false;
+    var receiptSyncTargetSeq = 0;
+    var receiptSyncBatchStartSeq = 0;
+    var receiptSyncBatchFailed = false;
+    var connConfirmedSnap = null; // { pairingGen, streamEpoch, rev } on THIS connection only
+    var lastStaleFlag = false;
+    var syncSnapshotSigs = Object.create(null);
     var lastCommittedSnap = null; // { pairingGen, streamEpoch, streamId, rev, snapshot }
     var recoveryProbeTimer = null;
     var recoveryInFlight = false;
@@ -456,11 +461,11 @@
     var cameraScanTimer = null;
     var latestSnapshot = null;
     var latestQuota = null;
-    var latestManifest = null;
     var convKeyToSessionKey = {};
     var sessionKeyToConvKey = {};
     var convKeyIndex = {}; // persisted in IDB kv: { [conv_key]: { session_key, page_key, as_of_rev, page_tag } }
     var convKeyIndexPersistTimer = null;
+    var convCacheChains = Object.create(null);
     var pendingPageRequests = {};
     var pendingRouteMapRequests = {};
     var pendingRouteMapAssetRequests = {};
@@ -483,6 +488,8 @@
     var openOpSeq = 0;
     var pendingOpenIntent = null; // { seq, convKey, trigger, startedAtMs, tapId, awaitingServerPush, fromColdBoot }
     var wsSentOpenConvSeq = 0;
+    var justPreloadedSessionKey = null;
+    var justPreloadedAtMs = 0;
     var handledTapIds = {};
     var handledTapIdOrder = [];
     var preloadedLoginOptions = null;
@@ -494,6 +501,7 @@
         : Date.now();
     var wsConnectedAtMs = null;
     var pendingOpenTimings = [];
+    var pendingOpenSendTiming = null;
     var lastOpenTiming = null;
     var activeWatchedSessionKey = null;
     var incomingQueue = [];
@@ -502,6 +510,7 @@
     var snapshotPersistSeq = 0;
     var showReplyContent = readShowReplyContentPref();
     var lastPushSubKeys = null;
+    var pushKeysSyncedForConn = false;
     var pushSubscribed = false;
     var activeGateMode = null;
 
@@ -509,6 +518,12 @@
       return typeof performance !== "undefined" && typeof performance.now === "function"
         ? performance.now()
         : Date.now();
+    }
+
+    function markBootReady() {
+      if (ctx && typeof ctx.onReady === "function") {
+        ctx.onReady();
+      }
     }
 
     function recordHandledTapId(tapId) {
@@ -523,28 +538,87 @@
       return true;
     }
 
+    function finishPageRequest(reqId, outcome) {
+      var entry = reqId ? pendingPageRequests[reqId] : null;
+      if (!entry) return false;
+      delete pendingPageRequests[reqId];
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      var o = outcome || {};
+      var kind = o.kind || "unchanged";
+      if (kind === "cancel" || kind === "replace") entry.cancelled = true;
+      var aliases = Array.isArray(entry.aliasRequestIds) ? entry.aliasRequestIds : [];
+      entry.aliasRequestIds = [];
+      if (!ctx) return true;
+
+      if (kind === "error") {
+        var errCode = o.error || "unreadable";
+        ctx.emit({ type: "remote.conversationError", request_id: reqId, error: errCode });
+        for (var ei = 0; ei < aliases.length; ei++) {
+          ctx.emit({ type: "remote.conversationError", request_id: aliases[ei], error: errCode });
+        }
+        return true;
+      }
+
+      if (kind === "page" && o.page) {
+        var outPage = reqId !== o.page.request_id ? Object.assign({}, o.page, { request_id: reqId }) : o.page;
+        ctx.emit({ type: "remote.conversation", page: outPage });
+      } else if (o.emitCachedIfNotEmitted && entry.cached && !entry.localEmitted) {
+        entry.localEmitted = true;
+        if (entry.metric) entry.metric.localMs = nowPerfMs() - entry.metric.startedAtMs;
+        ctx.emit({ type: "remote.conversation", page: Object.assign({}, entry.cached, { request_id: reqId }) });
+      } else if (!o.silent) {
+        ctx.emit({ type: "remote.conversationUnchanged", request_id: reqId, session_key: entry.sessionKey });
+      }
+      for (var ui = 0; ui < aliases.length; ui++) {
+        ctx.emit({ type: "remote.conversationUnchanged", request_id: aliases[ui], session_key: entry.sessionKey });
+      }
+      var reportSrc =
+        kind === "page" && o.page
+          ? o.source === "cache" ? "relay" : o.source === "local" ? "local" : "pc"
+          : o.reportLocalTiming
+          ? "local"
+          : null;
+      if (reportSrc && entry.metric && !entry.metric.reported && !entry.beforeCursor && !entry.skipOpenTiming) {
+        entry.metric.reported = true;
+        reportOpenTiming({
+          source: reportSrc,
+          trigger: entry.metric.trigger,
+          totalMs:
+            reportSrc === "local" && entry.metric.localMs != null
+              ? entry.metric.localMs
+              : nowPerfMs() - entry.metric.startedAtMs,
+          startedAtMs: entry.metric.startedAtMs,
+          localMs: entry.metric.localMs,
+          pcReason: reportSrc === "pc" ? entry.pcReason : null,
+        });
+      }
+      return true;
+    }
+
+    function finishAllPendingPageRequests(errCode) {
+      var ids = Object.keys(pendingPageRequests);
+      for (var i = 0; i < ids.length; i++) {
+        var entry = pendingPageRequests[ids[i]];
+        if (!entry) continue;
+        finishPageRequest(
+          ids[i],
+          entry.cached
+            ? { kind: "unchanged", emitCachedIfNotEmitted: true }
+            : { kind: "error", error: errCode || "bridge_offline" }
+        );
+      }
+    }
+
     function cancelInFlightNewestPageRequests(keepSessionKey) {
       var keys = Object.keys(pendingPageRequests);
       for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var entry = pendingPageRequests[k];
+        var entry = pendingPageRequests[keys[i]];
         if (!entry || entry.beforeCursor || entry.isMissingRange) continue;
         if (keepSessionKey && entry.sessionKey === keepSessionKey) continue;
-        entry.cancelled = true;
-        if (entry.timer) clearTimeout(entry.timer);
-        delete pendingPageRequests[k];
-        if (ctx) {
-          ctx.emit({ type: "remote.conversationUnchanged", request_id: k, session_key: entry.sessionKey });
-          if (Array.isArray(entry.aliasRequestIds)) {
-            for (var ai = 0; ai < entry.aliasRequestIds.length; ai++) {
-              ctx.emit({
-                type: "remote.conversationUnchanged",
-                request_id: entry.aliasRequestIds[ai],
-                session_key: entry.sessionKey,
-              });
-            }
-          }
-        }
+        finishPageRequest(keys[i], { kind: "cancel" });
       }
     }
 
@@ -571,6 +645,28 @@
       return pendingOpenIntent;
     }
 
+    function emitOrQueueOpenTiming(payload) {
+      lastOpenTiming = payload;
+      if (wsOpen) {
+        sendWsJson(payload);
+      } else {
+        pendingOpenTimings.push(payload);
+        if (pendingOpenTimings.length > 16) pendingOpenTimings.shift();
+      }
+    }
+
+    function flushPendingOpenSendTiming(mode) {
+      var cur = pendingOpenSendTiming;
+      if (!cur) return;
+      pendingOpenSendTiming = null;
+      if (cur.timer) clearTimeout(cur.timer);
+      if (mode === "drop") return;
+      if (mode === "live") {
+        cur.payload.send_ms = Math.max(0, Math.round(nowPerfMs() - cur.startedAtMs));
+      }
+      emitOrQueueOpenTiming(cur.payload);
+    }
+
     function reportOpenTiming(info) {
       if (!info || !info.source) return;
       var totalMs = Math.max(0, Math.round(Number(info.totalMs || 0)));
@@ -581,12 +677,7 @@
         info.trigger === "refresh"
           ? info.trigger
           : "switch";
-      var payload = {
-        type: "open_timing",
-        source: info.source,
-        trigger: trig,
-        total_ms: totalMs,
-      };
+      var payload = { type: "open_timing", source: info.source, trigger: trig, total_ms: totalMs };
       if (typeof info.localMs === "number" && Number.isFinite(info.localMs)) {
         payload.local_ms = Math.max(0, Math.round(info.localMs));
       }
@@ -596,13 +687,29 @@
       if (info.source === "pc" && typeof info.pcReason === "string" && info.pcReason) {
         payload.pc_reason = info.pcReason;
       }
-      lastOpenTiming = payload;
-      if (wsOpen) {
-        sendWsJson(payload);
-      } else {
-        pendingOpenTimings.push(payload);
-        if (pendingOpenTimings.length > 16) pendingOpenTimings.shift();
+      var startedAtMs =
+        typeof info.startedAtMs === "number" && Number.isFinite(info.startedAtMs)
+          ? info.startedAtMs
+          : nowPerfMs() - totalMs;
+      flushPendingOpenSendTiming("send");
+      if (isLiveSyncedNow()) {
+        payload.send_ms = Math.max(0, Math.round(nowPerfMs() - startedAtMs));
+        emitOrQueueOpenTiming(payload);
+        return;
       }
+      if (wsOpen && pcOnline) {
+        lastOpenTiming = payload;
+        var slot = {
+          payload: payload,
+          startedAtMs: startedAtMs,
+          timer: setTimeout(function () {
+            if (pendingOpenSendTiming === slot) flushPendingOpenSendTiming("send");
+          }, 15000),
+        };
+        pendingOpenSendTiming = slot;
+        return;
+      }
+      emitOrQueueOpenTiming(payload);
     }
 
     function schedulePersistConvKeyIndex() {
@@ -678,24 +785,28 @@
     }
 
     async function syncPushKeysToPc(subKeysOpt) {
-      if (!peer || !wsOpen) return;
       var keysObj = subKeysOpt || lastPushSubKeys;
       var payload = { show_reply_content: Boolean(showReplyContent) };
       if (keysObj && keysObj.p256dh && keysObj.auth) {
         try {
+          var computedId = keysObj.sub_key_id || (await computePushSubKeyIdWeb(keysObj.p256dh, keysObj.auth));
           payload.p256dh = keysObj.p256dh;
           payload.auth = keysObj.auth;
-          payload.sub_key_id = await computePushSubKeyIdWeb(keysObj.p256dh, keysObj.auth);
-          lastPushSubKeys = { p256dh: keysObj.p256dh, auth: keysObj.auth, sub_key_id: payload.sub_key_id };
+          payload.sub_key_id = computedId;
+          lastPushSubKeys = { p256dh: keysObj.p256dh, auth: keysObj.auth, sub_key_id: computedId };
         } catch (_e) {
           return;
         }
       }
+      if (!peer || !wsOpen) return;
       try {
         var envs = await peer.seal("push_key_sync", payload);
         schedulePersistPeerState();
         for (var i = 0; i < envs.length; i++) {
           sendWsJson({ type: "envelope", envelope: envs[i] });
+        }
+        if (payload.sub_key_id) {
+          pushKeysSyncedForConn = true;
         }
       } catch (_e) {}
     }
@@ -726,11 +837,25 @@
     var faceIdInFlight = null; // { auto: boolean, abortController: AbortController | null, promise: Promise }
     var autoFaceIdFocusCleanup = null;
 
-    // Push auto-sync & test push state.
+    // Push auto-sync, renewal fallback & E2E test push state.
     var hasEmittedFirstSnapshot = false;
     var pushAutoSyncDoneThisLoad = false;
     var pushAutoSyncInFlight = false;
+    var pushNeedsTapRenewal = false;
     var testPushInFlight = false;
+    var pendingPushTestRequests = Object.create(null);
+
+    function settlePendingPushTestRequests(reason) {
+      var ids = Object.keys(pendingPushTestRequests);
+      for (var i = 0; i < ids.length; i++) {
+        var req = pendingPushTestRequests[ids[i]];
+        delete pendingPushTestRequests[ids[i]];
+        if (req) {
+          if (req.timer) clearTimeout(req.timer);
+          req.resolve({ sent: false, reason: reason });
+        }
+      }
+    }
 
     function getLocalBuildId() {
       return String(root.__LOA_BUILD_ID__ || "dev");
@@ -1929,7 +2054,7 @@
           manualLockSuppressAuto = false;
           awaySinceMs = null;
           if (verRes.json && verRes.json.authenticated === true) {
-            await finishAuthenticatedBoot(verRes.json, { buildIdHeader: verRes.buildId, fromFaceId: true });
+            await finishAuthenticatedBoot(verRes.json, { buildIdHeader: verRes.buildId });
           } else {
             await bootstrapFlow();
           }
@@ -2056,8 +2181,15 @@
           activeRelayGate = finalGate;
           writeCachedRelayGate(finalGate);
         }
-        lastReceiptRelaySeq = 0;
+        latestSnapshot = null;
+        lastCommittedSnap = null;
+        clearConnLiveState();
+        syncSnapshotSigs = Object.create(null);
+        convCacheChains = Object.create(null);
         persistedReceiptRelaySeq = 0;
+        receiptSyncInFlight = false;
+        receiptSyncTargetSeq = 0;
+        receiptSyncBatchFailed = false;
         locked = false;
         revoked = false;
         await idbPut(db, "kv", "active_device", deviceRecord);
@@ -2103,22 +2235,30 @@
       writeCachedRelayGate(null);
       latestSnapshot = null;
       lastCommittedSnap = null;
-      liveStateConfirmedForConn = false;
-      latestManifest = null;
+      clearConnLiveState();
+      syncSnapshotSigs = Object.create(null);
+      convCacheChains = Object.create(null);
       convKeyToSessionKey = {};
       sessionKeyToConvKey = {};
       convKeyIndex = {};
       pendingOpenIntent = null;
       wsSentOpenConvSeq = 0;
+      justPreloadedSessionKey = null;
+      justPreloadedAtMs = 0;
       preloadedLoginOptions = null;
       fastBootActive = false;
       fastBootSettled = false;
       activeWatchedSessionKey = null;
       incomingQueue = [];
-      lastReceiptRelaySeq = 0;
       persistedReceiptRelaySeq = 0;
+      receiptSyncInFlight = false;
+      receiptSyncTargetSeq = 0;
+      receiptSyncBatchFailed = false;
       pushSubscribed = false;
       pushAutoSyncDoneThisLoad = false;
+      pushNeedsTapRenewal = false;
+      lastPushSubKeys = null;
+      settlePendingPushTestRequests("device_revoked");
       if (root.LoaSnapshotModel && root.LoaSnapshotModel.viewState) {
         root.LoaSnapshotModel.viewState.clearSessionScoped();
       }
@@ -2155,10 +2295,10 @@
     }
 
     /**
-     * Item 5: Atomically commits receipt + outbox cleanup + receipt cursor in ONE IndexedDB transaction.
-     * The cursor is NEVER stored ahead of the receipt itself.
+     * Atomically commits receipt + outbox cleanup + receipt cursor in ONE IndexedDB transaction.
+     * The cursor is NEVER stored ahead of a saved receipt; failed sync batches stop advancing it.
      */
-    function commitReceiptAtomically(rcpt, relaySeq) {
+    function commitReceiptAtomically(rcpt, relaySeq, isSync) {
       receiptTxChain = receiptTxChain.then(function () {
         if (!db || !rcpt || !rcpt.reply_id) return;
         return new Promise(function (resolve) {
@@ -2175,8 +2315,9 @@
             ) {
               tx.objectStore("outbox").delete("cancel:" + rcpt.reply_id);
             }
+            var canAdvance = !(isSync && receiptSyncBatchFailed);
             var nextSeq =
-              typeof relaySeq === "number" && relaySeq > persistedReceiptRelaySeq
+              canAdvance && typeof relaySeq === "number" && relaySeq > persistedReceiptRelaySeq
                 ? relaySeq
                 : persistedReceiptRelaySeq;
             if (deviceRecord && peer) {
@@ -2187,7 +2328,6 @@
               tx.objectStore("kv").put(nextDev, "active_device");
               tx.oncomplete = function () {
                 persistedReceiptRelaySeq = nextSeq;
-                if (nextSeq > lastReceiptRelaySeq) lastReceiptRelaySeq = nextSeq;
                 if (deviceRecord) {
                   deviceRecord.lastReceiptRelaySeq = persistedReceiptRelaySeq;
                   deviceRecord.peerState = nextDev.peerState;
@@ -2197,13 +2337,19 @@
             } else {
               tx.oncomplete = function () {
                 persistedReceiptRelaySeq = nextSeq;
-                if (nextSeq > lastReceiptRelaySeq) lastReceiptRelaySeq = nextSeq;
                 resolve();
               };
             }
-            tx.onerror = function () { resolve(); };
-            tx.onabort = function () { resolve(); };
+            tx.onerror = function () {
+              if (isSync) receiptSyncBatchFailed = true;
+              resolve();
+            };
+            tx.onabort = function () {
+              if (isSync) receiptSyncBatchFailed = true;
+              resolve();
+            };
           } catch (_e) {
+            if (isSync) receiptSyncBatchFailed = true;
             resolve();
           }
         });
@@ -2211,33 +2357,25 @@
       return receiptTxChain;
     }
 
-    function commitReceiptCursorOnly(relaySeq) {
-      if (typeof relaySeq !== "number" || relaySeq <= persistedReceiptRelaySeq) return;
-      receiptTxChain = receiptTxChain.then(function () {
-        if (!db || !deviceRecord || !peer || relaySeq <= persistedReceiptRelaySeq) return;
-        return new Promise(function (resolve) {
-          try {
-            var tx = db.transaction(["kv"], "readwrite");
-            var nextDev = Object.assign({}, deviceRecord, {
-              peerState: peer.exportState(),
-              lastReceiptRelaySeq: relaySeq,
-            });
-            tx.objectStore("kv").put(nextDev, "active_device");
-            tx.oncomplete = function () {
-              persistedReceiptRelaySeq = relaySeq;
-              if (relaySeq > lastReceiptRelaySeq) lastReceiptRelaySeq = relaySeq;
-              if (deviceRecord) {
-                deviceRecord.lastReceiptRelaySeq = persistedReceiptRelaySeq;
-                deviceRecord.peerState = nextDev.peerState;
-              }
-              resolve();
-            };
-            tx.onerror = function () { resolve(); };
-            tx.onabort = function () { resolve(); };
-          } catch (_e) {
-            resolve();
-          }
-        });
+    function requestReceiptSync(relayLatestSeq) {
+      if (!wsOpen || !peer) return;
+      var hasRelaySeq = typeof relayLatestSeq === "number" && Number.isFinite(relayLatestSeq);
+      if (hasRelaySeq && relayLatestSeq <= persistedReceiptRelaySeq) {
+        return;
+      }
+      if (hasRelaySeq && relayLatestSeq > receiptSyncTargetSeq) {
+        receiptSyncTargetSeq = relayLatestSeq;
+      }
+      if (receiptSyncInFlight) {
+        return;
+      }
+      receiptSyncInFlight = true;
+      receiptSyncBatchFailed = false;
+      receiptSyncBatchStartSeq = persistedReceiptRelaySeq;
+      sendWsJson({
+        type: "receipt_sync_request",
+        since_relay_seq: persistedReceiptRelaySeq,
+        limit: 200,
       });
     }
 
@@ -2299,20 +2437,12 @@
       var intent = pendingOpenIntent;
       pendingOpenIntent = null;
       wsSentOpenConvSeq = 0;
+      justPreloadedSessionKey = page.session_key;
+      justPreloadedAtMs = nowPerfMs();
       clearOpenConvUrlParam();
       cancelInFlightNewestPageRequests(null);
       if (!latestSnapshot) {
-        ctx.emit({
-          type: "remote.live",
-          online: pcOnline && wsOpen,
-          live_synced: false,
-          stale: false,
-          built_at: null,
-          machine_id: peer ? peer.session.machineId : "",
-          store_id: peer ? peer.session.storeId : "",
-          sessions: {},
-          task_rounds: {},
-        });
+        emitRemoteLive({ online: pcOnline && wsOpen, stale: false });
       }
       var tOpts = timingOpts || null;
       var startMs =
@@ -2330,6 +2460,7 @@
               source: tOpts.source,
               trigger: tOpts.trigger || (intent ? intent.trigger : "cold"),
               totalMs: paintedMs,
+              startedAtMs: startMs,
               localMs: tOpts.source === "local" ? paintedMs : tOpts.localMs,
               wsMs: tOpts.wsMs,
               pcReason: tOpts.pcReason,
@@ -2390,29 +2521,77 @@
       recoveryInFlight = false;
     }
 
+    function clearConnLiveState() {
+      connConfirmedSnap = null;
+      lastStaleFlag = false;
+    }
+
+    function isLiveSyncedNow() {
+      return Boolean(
+        wsOpen &&
+        pcOnline &&
+        !locked &&
+        !revoked &&
+        peer &&
+        lastCommittedSnap &&
+        connConfirmedSnap &&
+        !lastStaleFlag &&
+        Number(lastCommittedSnap.pairingGen) === Number(connConfirmedSnap.pairingGen) &&
+        Number(lastCommittedSnap.streamEpoch) === Number(connConfirmedSnap.streamEpoch) &&
+        Number(lastCommittedSnap.rev) >= Number(connConfirmedSnap.rev)
+      );
+    }
+
+    function emitRemoteLive(opts) {
+      if (!ctx) return;
+      var snap = latestSnapshot;
+      var online = opts && "online" in opts ? Boolean(opts.online) : Boolean(pcOnline && wsOpen);
+      var stale = opts && "stale" in opts ? Boolean(opts.stale) : Boolean(lastStaleFlag);
+      var liveSynced = !stale && online && isLiveSyncedNow();
+      ctx.emit({
+        type: "remote.live",
+        online: online,
+        live_synced: liveSynced,
+        stale: stale,
+        built_at: snap ? snap.built_at || null : null,
+        machine_id: (snap && snap.machine_id) || (peer ? peer.session.machineId : ""),
+        store_id: (snap && snap.store_id) || (peer ? peer.session.storeId : ""),
+        sessions: (snap && snap.sessions) || {},
+        task_rounds: (snap && snap.task_rounds) || {},
+      });
+      if (liveSynced) {
+        flushPendingOpenSendTiming("live");
+      }
+    }
+
+    function recordConnConfirmedSnap(coord, opts) {
+      if (!coord || !peer || !wsOpen || locked || revoked) return;
+      var activeGen = peer.session ? Number(peer.session.pairingGen || 0) : 0;
+      var gen = Number(coord.pairingGen || activeGen || 0);
+      if (activeGen && gen !== activeGen) return;
+      var next = {
+        pairingGen: gen,
+        streamEpoch: Number(coord.streamEpoch || 0),
+        rev: Number(coord.rev || 0),
+      };
+      if (next.streamEpoch < 1) return;
+      if (!connConfirmedSnap || compareSnapCoords(next, connConfirmedSnap) > 0) {
+        connConfirmedSnap = next;
+      }
+      lastStaleFlag = Boolean(opts && opts.stale);
+      if (isLiveSyncedNow()) clearRecoveryProbeTimer();
+      if (latestSnapshot && !(opts && opts.skipEmit)) emitRemoteLive(opts);
+    }
+
     function emitSnapshotToUiSync(snapshot, opts) {
       latestSnapshot = snapshot;
-      var isOnline = Boolean(opts && "online" in opts ? opts.online : pcOnline && wsOpen);
-      var isLiveSynced = Boolean(
-        opts && "liveSynced" in opts ? opts.liveSynced : isOnline && liveStateConfirmedForConn
-      );
       var mergedModel = mergeQuotaIntoScoreModel(snapshot.model, snapshot.health);
       var payload = root.LoaSnapshotModel
         ? root.LoaSnapshotModel.buildStatePayloadFromScore(mergedModel, snapshot.sessions)
         : { score: mergedModel };
       ctx.emit({ type: "state", payload: payload });
-      ctx.emit({
-        type: "remote.live",
-        online: isOnline,
-        live_synced: isLiveSynced,
-        stale: Boolean(opts && opts.stale),
-        built_at: snapshot.built_at || null,
-        machine_id: snapshot.machine_id || "",
-        store_id: snapshot.store_id || "",
-        sessions: snapshot.sessions || {},
-        task_rounds: snapshot.task_rounds || {},
-      });
-      if (pendingOpenIntent) {
+      emitRemoteLive(opts);
+      if (!(opts && opts.suppressAutoOpen) && pendingOpenIntent) {
         tryOpenPendingConvKey();
       }
       scheduleConvKeyCacheUpdate(snapshot);
@@ -2423,35 +2602,39 @@
     }
 
     /**
-     * Item 1: Single authoritative commit point for snapshots.
-     * Never shows or stores a snapshot older than the last committed one for the same pairing/stream/epoch.
+     * Single authoritative commit point for snapshots.
+     * Never overwrites a committed snapshot with an older one or an equal-position cached copy.
      */
-    function commitSnapshotCandidate(cand) {
+    function commitSnapshotCandidate(cand, opts) {
       if (!cand || !cand.snapshot || cand.snapshot.v !== 1) return false;
       var activeGen = peer && peer.session ? Number(peer.session.pairingGen || 0) : Number(cand.pairingGen || 0);
       if (cand.pairingGen && activeGen && Number(cand.pairingGen) !== activeGen) {
         return false;
       }
-      if (lastCommittedSnap && compareSnapCoords(cand, lastCommittedSnap) < 0) {
-        return false;
-      }
-      if (cand.isLive) {
-        liveStateConfirmedForConn = true;
-        clearRecoveryProbeTimer();
-      }
-      lastCommittedSnap = {
+      var coord = {
         pairingGen: Number(cand.pairingGen || activeGen || 0),
         streamEpoch: Number(cand.streamEpoch || 0),
         streamId: String(cand.streamId || cand.snapshot.stream_id || ""),
         rev: Number(cand.rev || cand.snapshot.rev || 0),
-        snapshot: cand.snapshot,
       };
+      var cmp = lastCommittedSnap ? compareSnapCoords(coord, lastCommittedSnap) : 1;
+      if (cmp < 0 || (!cand.isLive && cmp === 0)) return false;
+      if (cmp === 0) {
+        recordConnConfirmedSnap(coord);
+        return true;
+      }
+      lastCommittedSnap = Object.assign({}, coord, { snapshot: cand.snapshot });
+      lastStaleFlag = false;
+      if (cand.isLive) recordConnConfirmedSnap(coord, { skipEmit: true });
+      if (isLiveSyncedNow()) clearRecoveryProbeTimer();
       emitSnapshotToUiSync(cand.snapshot, {
-        online: pcOnline,
-        liveSynced: pcOnline && liveStateConfirmedForConn,
+        online: pcOnline && wsOpen,
         stale: false,
+        suppressAutoOpen: Boolean(opts && opts.suppressAutoOpen),
       });
-      schedulePersistSnapshot(cand.snapshot, lastCommittedSnap);
+      if (!(opts && opts.fromIdb)) {
+        schedulePersistSnapshot(cand.snapshot, lastCommittedSnap);
+      }
       return true;
     }
 
@@ -2486,23 +2669,17 @@
       }
       var snapWrap = await idbGet(db, "snapshots", "latest").catch(function () { return null; });
       if (snapWrap && snapWrap.snapshot) {
-        var cachedCoord = {
-          pairingGen: Number(snapWrap.pairingGen || (peer && peer.session ? peer.session.pairingGen : 0)),
-          streamEpoch: Number(snapWrap.streamEpoch || 0),
-          streamId: String(snapWrap.streamId || snapWrap.snapshot.stream_id || ""),
-          rev: Number(snapWrap.rev || snapWrap.snapshot.rev || 0),
-          snapshot: snapWrap.snapshot,
-          isLive: false,
-        };
-        if (!lastCommittedSnap || compareSnapCoords(cachedCoord, lastCommittedSnap) >= 0) {
-          lastCommittedSnap = cachedCoord;
-          var savedIntent = suppressAutoOpen ? pendingOpenIntent : null;
-          if (suppressAutoOpen) pendingOpenIntent = null;
-          emitSnapshotToUiSync(snapWrap.snapshot, { online: pcOnline && wsOpen, liveSynced: false, stale: false });
-          if (suppressAutoOpen && savedIntent && !pendingOpenIntent && savedIntent.seq === openOpSeq) {
-            pendingOpenIntent = savedIntent;
-          }
-        }
+        commitSnapshotCandidate(
+          {
+            pairingGen: Number(snapWrap.pairingGen || (peer && peer.session ? peer.session.pairingGen : 0)),
+            streamEpoch: Number(snapWrap.streamEpoch || 0),
+            streamId: String(snapWrap.streamId || snapWrap.snapshot.stream_id || ""),
+            rev: Number(snapWrap.rev || snapWrap.snapshot.rev || 0),
+            snapshot: snapWrap.snapshot,
+            isLive: false,
+          },
+          { fromIdb: true, suppressAutoOpen: suppressAutoOpen }
+        );
       }
       var allReceipts = await idbGetAll(db, "receipts").catch(function () { return []; });
       // Item 9: Load all unresolved/unconfirmed receipts plus at most the 50 most recent terminal receipts.
@@ -2533,8 +2710,9 @@
     }
 
     function mergeConversationPagesKeepOlder(prevPage, nextPage, cursorKey) {
+      var isUpdate = cursorKey === "update";
       if (!prevPage || prevPage.transcript_epoch !== nextPage.transcript_epoch) {
-        return nextPage;
+        return isUpdate ? null : nextPage;
       }
       var byId = {};
       var turns = [];
@@ -2600,6 +2778,8 @@
       var olderCursor = null;
       if (mergedMin === 1) {
         olderCursor = null;
+      } else if (isUpdate) {
+        olderCursor = prevPage.older_cursor || null;
       } else if (cursorKey && cursorKey !== "latest") {
         olderCursor = nextMin <= prevMin ? nextPage.older_cursor || null : prevPage.older_cursor || null;
       } else {
@@ -2612,9 +2792,9 @@
         Number(nextPage.total_turns || 0),
         maxTurn
       );
-      var out = Object.assign({}, nextPage, {
+      var out = Object.assign({}, isUpdate ? prevPage : nextPage, {
         as_of_rev: Math.max(Number(prevPage.as_of_rev || 0), Number(nextPage.as_of_rev || 0)),
-        total_turns: mergedTotal > 0 ? mergedTotal : nextPage.total_turns,
+        total_turns: mergedTotal > 0 ? mergedTotal : (isUpdate ? prevPage.total_turns : nextPage.total_turns),
         turns: turns,
         older_cursor: olderCursor,
         missing_turns: mergedMissing,
@@ -2625,79 +2805,81 @@
       return out;
     }
 
-    async function saveCachedPage(page, cursorKey, relayMetaOpt) {
-      if (!db || !page || !page.session_key) return;
-      var isLatest = !cursorKey || cursorKey === "latest";
-      var rec = (await idbGet(db, "conversations", page.session_key).catch(function () { return null; })) || {
-        session_key: page.session_key,
-        transcript_epoch: page.transcript_epoch,
-        pages: {},
-        relayMeta: null,
-        updatedAt: Date.now(),
-      };
-      if (rec.transcript_epoch !== page.transcript_epoch) {
-        rec.transcript_epoch = page.transcript_epoch;
-        rec.pages = {};
-        rec.relayMeta = null;
-      }
-      // Never throw away turns already in IndexedDB because the incoming newest page is shorter!
-      if (isLatest) {
-        rec.pages.latest = mergeConversationPagesKeepOlder(rec.pages.latest, page, "latest");
-        if (relayMetaOpt) {
-          rec.relayMeta = {
-            page_key: relayMetaOpt.page_key || (rec.relayMeta && rec.relayMeta.page_key) || null,
-            as_of_rev: Math.max(
-              Number((rec.relayMeta && rec.relayMeta.as_of_rev) || 0),
-              Number(relayMetaOpt.as_of_rev || page.as_of_rev || 0)
-            ),
-            page_tag: relayMetaOpt.page_tag || (rec.relayMeta && rec.relayMeta.page_tag) || null,
-          };
-          var ckKnown = relayMetaOpt.conv_key || sessionKeyToConvKey[page.session_key] || null;
-          if (ckKnown) {
-            updateConvKeyIndex(ckKnown, page.session_key, rec.relayMeta);
+    function updateCachedConversation(sessionKey, mutator) {
+      if (!db || !sessionKey) return Promise.resolve();
+      var prev = convCacheChains[sessionKey] || Promise.resolve();
+      var next = prev
+        .then(async function () {
+          if (!db) return;
+          var rec = await idbGet(db, "conversations", sessionKey).catch(function () { return null; });
+          var updated = mutator(rec);
+          if (updated) {
+            await idbPut(db, "conversations", sessionKey, updated).catch(function () {});
           }
-        }
-      } else {
-        rec.pages[cursorKey] = page;
-        if (rec.pages.latest) {
-          rec.pages.latest = mergeConversationPagesKeepOlder(rec.pages.latest, page, cursorKey);
-        }
-      }
-      rec.updatedAt = Date.now();
-      await idbPut(db, "conversations", page.session_key, rec).catch(function () {});
+        })
+        .catch(function () {});
+      convCacheChains[sessionKey] = next;
+      next.then(function () {
+        if (convCacheChains[sessionKey] === next) delete convCacheChains[sessionKey];
+      });
+      return next;
     }
 
-    async function mergeUpdateIntoCachedPage(update) {
-      if (!db || !update || !update.session_key) return;
-      var rec = await idbGet(db, "conversations", update.session_key).catch(function () { return null; });
-      if (!rec || rec.transcript_epoch !== update.transcript_epoch || !rec.pages || !rec.pages.latest) {
-        return;
-      }
-      var latestPage = rec.pages.latest;
-      var byId = {};
-      var list = Array.isArray(latestPage.turns) ? latestPage.turns.slice() : [];
-      for (var i = 0; i < list.length; i++) byId[list[i].item_id] = i;
-      var incoming = Array.isArray(update.turns) ? update.turns : [];
-      for (var j = 0; j < incoming.length; j++) {
-        var t = incoming[j];
-        if (t.item_id in byId) {
-          var prev = list[byId[t.item_id]];
-          if ((t.rev || 0) >= (prev.rev || 0)) {
-            list[byId[t.item_id]] = t;
+    function saveCachedPage(page, cursorKey, relayMetaOpt) {
+      if (!db || !page || !page.session_key) return Promise.resolve();
+      var isLatest = !cursorKey || cursorKey === "latest";
+      return updateCachedConversation(page.session_key, function (existing) {
+        var rec = existing || {
+          session_key: page.session_key,
+          transcript_epoch: page.transcript_epoch,
+          pages: {},
+          relayMeta: null,
+          updatedAt: Date.now(),
+        };
+        if (rec.transcript_epoch !== page.transcript_epoch) {
+          rec.transcript_epoch = page.transcript_epoch;
+          rec.pages = {};
+          rec.relayMeta = null;
+        }
+        if (isLatest) {
+          rec.pages.latest = mergeConversationPagesKeepOlder(rec.pages.latest, page, "latest");
+          if (relayMetaOpt) {
+            rec.relayMeta = {
+              page_key: relayMetaOpt.page_key || (rec.relayMeta && rec.relayMeta.page_key) || null,
+              as_of_rev: Math.max(
+                Number((rec.relayMeta && rec.relayMeta.as_of_rev) || 0),
+                Number(relayMetaOpt.as_of_rev || page.as_of_rev || 0)
+              ),
+              page_tag: relayMetaOpt.page_tag || (rec.relayMeta && rec.relayMeta.page_tag) || null,
+            };
+            var ckKnown = relayMetaOpt.conv_key || sessionKeyToConvKey[page.session_key] || null;
+            if (ckKnown) {
+              updateConvKeyIndex(ckKnown, page.session_key, rec.relayMeta);
+            }
           }
         } else {
-          byId[t.item_id] = list.length;
-          list.push(t);
+          rec.pages[cursorKey] = page;
+          if (rec.pages.latest) {
+            rec.pages.latest = mergeConversationPagesKeepOlder(rec.pages.latest, page, cursorKey);
+          }
         }
-      }
-      list.sort(function (a, b) { return (a.turn || 0) - (b.turn || 0); });
-      latestPage.turns = list;
-      latestPage.as_of_rev = Math.max(latestPage.as_of_rev || 0, update.as_of_rev || 0);
-      if (typeof update.total_turns === "number") {
-        latestPage.total_turns = Math.max(Number(latestPage.total_turns || 0), update.total_turns);
-      }
-      rec.updatedAt = Date.now();
-      await idbPut(db, "conversations", update.session_key, rec).catch(function () {});
+        rec.updatedAt = Date.now();
+        return rec;
+      });
+    }
+
+    function mergeUpdateIntoCachedPage(update) {
+      if (!db || !update || !update.session_key) return Promise.resolve();
+      return updateCachedConversation(update.session_key, function (rec) {
+        if (!rec || rec.transcript_epoch !== update.transcript_epoch || !rec.pages || !rec.pages.latest) {
+          return null;
+        }
+        var merged = mergeConversationPagesKeepOlder(rec.pages.latest, update, "update");
+        if (!merged) return null;
+        rec.pages.latest = merged;
+        rec.updatedAt = Date.now();
+        return rec;
+      });
     }
 
     async function getCachedConversationEntry(sessionKey, transcriptEpoch, beforeCursor) {
@@ -2720,6 +2902,16 @@
 
     // ---- WebSocket Lifecycle & Messaging ----
 
+    function resetConnectionState() {
+      clearConnLiveState();
+      flushPendingOpenSendTiming("drop");
+      pushKeysSyncedForConn = false;
+      receiptSyncInFlight = false;
+      receiptSyncTargetSeq = 0;
+      receiptSyncBatchFailed = false;
+      finishAllPendingPageRequests("bridge_offline");
+    }
+
     function closeWs() {
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
@@ -2727,7 +2919,8 @@
       }
       clearRecoveryProbeTimer();
       wsOpen = false;
-      liveStateConfirmedForConn = false;
+      resetConnectionState();
+      settlePendingPushTestRequests("ws_closed");
       incomingQueue = [];
       if (ws) {
         var old = ws;
@@ -2748,6 +2941,23 @@
       bytesSent += txt.length;
       ws.send(txt);
       return true;
+    }
+
+    async function sendSignedHello(includeCaps) {
+      if (!wsOpen || !peer) return;
+      var encs = getSupportedEncodings();
+      var feats = ROUTE_MAP_FEATURES.slice();
+      if (includeCaps) {
+        sendWsJson({ type: "client_capabilities", capabilities: { encodings: encs, features: feats } });
+      }
+      var envs = await peer.seal(
+        "hello",
+        peer.buildHelloPayload({ lastReceiptRelaySeq: persistedReceiptRelaySeq, encodings: encs, features: feats })
+      );
+      schedulePersistPeerState();
+      for (var i = 0; i < envs.length; i++) {
+        sendWsJson({ type: "envelope", envelope: envs[i] });
+      }
     }
 
     function scheduleReconnect() {
@@ -2836,6 +3046,7 @@
         if (ws !== sock) return;
         ws = null;
         wsOpen = false;
+        resetConnectionState();
         // This connection can no longer deliver the tapped page: let the copy on the phone open.
         if (pendingOpenIntent) pendingOpenIntent.awaitingServerPush = false;
         // During parallel fast-boot, a rejected/closed WS before relay_ready defers to the in-flight /api/auth/status call!
@@ -2868,7 +3079,7 @@
           return;
         }
         if (latestSnapshot) {
-          emitSnapshotToUiSync(latestSnapshot, { online: false, stale: false });
+          emitRemoteLive({ online: false, stale: false });
         }
         tryOpenPendingConvKey();
         updateStatusBar();
@@ -3007,7 +3218,11 @@
         relaySupportsRouteMapAssets = Boolean(msg.capabilities && msg.capabilities.route_map_assets === true);
         relaySupportsRelayFirst = Boolean(msg.capabilities && msg.capabilities.relay_first_pages === true);
         if (typeof msg.push_subscribed === "boolean") {
+          var wasPushSubscribed = pushSubscribed;
           pushSubscribed = msg.push_subscribed;
+          if (wasPushSubscribed && !pushSubscribed && !pushNeedsTapRenewal) {
+            pushAutoSyncDoneThisLoad = false;
+          }
           syncPushPromptBar();
           if (hasEmittedFirstSnapshot && !pushAutoSyncDoneThisLoad) {
             schedulePostSnapshotPushCheck();
@@ -3019,6 +3234,7 @@
           fastBootSettled = true;
           locked = false;
           hideAuthGate({ skipAutoOpen: true });
+          markBootReady();
           void loadCachedSnapshotAndReceipts({ suppressAutoOpen: Boolean(pendingOpenIntent) });
           scheduleSplitPageBuildCheck();
         }
@@ -3037,40 +3253,24 @@
             sendWsJson(toFlush[ti]);
           }
         }
-        // Item 3: Cached snapshot is readable, but sending waits until first authenticated live state on THIS connection!
-        liveStateConfirmedForConn = false;
+        // Sending waits until an authenticated PC message confirms snapshot position on THIS connection.
+        clearConnLiveState();
         updateStatusBar();
         if (latestSnapshot) {
-          emitSnapshotToUiSync(latestSnapshot, { online: pcOnline, liveSynced: false, stale: false });
+          emitRemoteLive({ online: pcOnline, stale: false });
         }
         if (peer) {
-          var encs = getSupportedEncodings();
-          var feats = ROUTE_MAP_FEATURES.slice();
-          // Item 4: Announce phone gzip + route_map capabilities both to relay and inside signed E2E hello.
-          sendWsJson({ type: "client_capabilities", capabilities: { encodings: encs, features: feats } });
-          var helloEnvs = await peer.seal(
-            "hello",
-            peer.buildHelloPayload({
-              lastReceiptRelaySeq: persistedReceiptRelaySeq,
-              encodings: encs,
-              features: feats,
-            })
-          );
-          schedulePersistPeerState();
-          for (var hi = 0; hi < helloEnvs.length; hi++) {
-            sendWsJson({ type: "envelope", envelope: helloEnvs[hi] });
-          }
+          await sendSignedHello(true);
           if (activeWatchedSessionKey && !document.hidden) {
             void sendWatchSessionToRelay(activeWatchedSessionKey);
+            if (!(justPreloadedSessionKey === activeWatchedSessionKey && nowPerfMs() - justPreloadedAtMs < 3000)) {
+              checkOpenConversationCacheOnReturn();
+            }
           }
-          if (lastPushSubKeys) {
+          if (lastPushSubKeys && !pushKeysSyncedForConn) {
             void syncPushKeysToPc(lastPushSubKeys);
           }
-          sendWsJson({
-            type: "receipt_sync_request",
-            since_relay_seq: persistedReceiptRelaySeq,
-            limit: 200,
-          });
+          requestReceiptSync(msg.latest_receipt_relay_seq);
           await flushOutboxCancelFirst();
         }
         if (!pcOnline) {
@@ -3082,19 +3282,13 @@
       if (msg.type === "presence_ack") {
         pcOnline = Boolean(msg.pc_online);
         if (!pcOnline) {
-          liveStateConfirmedForConn = false;
+          clearConnLiveState();
           clearRecoveryProbeTimer();
           if (latestSnapshot) {
-            emitSnapshotToUiSync(latestSnapshot, { online: false, liveSynced: false, stale: false });
+            emitRemoteLive({ online: false, stale: false });
           }
         }
-        if (typeof msg.latest_receipt_relay_seq === "number" && msg.latest_receipt_relay_seq > persistedReceiptRelaySeq) {
-          sendWsJson({
-            type: "receipt_sync_request",
-            since_relay_seq: persistedReceiptRelaySeq,
-            limit: 200,
-          });
-        }
+        requestReceiptSync(msg.latest_receipt_relay_seq);
         updateStatusBar();
         return;
       }
@@ -3103,19 +3297,18 @@
         var wasOnline = pcOnline;
         pcOnline = Boolean(msg.online);
         if (!pcOnline) {
-          liveStateConfirmedForConn = false;
+          clearConnLiveState();
           clearRecoveryProbeTimer();
+          settlePendingPushTestRequests("pc_offline");
         } else if (!wasOnline) {
-          // Item 3: Wait for first authenticated live state before enabling send.
-          liveStateConfirmedForConn = false;
+          clearConnLiveState();
+          if (lastPushSubKeys) {
+            void syncPushKeysToPc(lastPushSubKeys);
+          }
         }
         updateStatusBar();
         if (latestSnapshot) {
-          emitSnapshotToUiSync(latestSnapshot, {
-            online: pcOnline,
-            liveSynced: pcOnline && liveStateConfirmedForConn,
-            stale: false,
-          });
+          emitRemoteLive({ online: pcOnline && wsOpen, stale: false });
         }
         return;
       }
@@ -3132,16 +3325,20 @@
       }
 
       if (msg.type === "receipt_sync_done") {
-        if (typeof msg.latest_relay_seq === "number" && msg.latest_relay_seq > persistedReceiptRelaySeq) {
-          commitReceiptCursorOnly(msg.latest_relay_seq);
-        }
-        if (msg.has_more === true && msg.count > 0 && wsOpen) {
-          sendWsJson({
-            type: "receipt_sync_request",
-            since_relay_seq: Number(msg.latest_relay_seq || persistedReceiptRelaySeq),
-            limit: 200,
-          });
-        }
+        var doneHasMore = msg.has_more === true && Number(msg.count || 0) > 0;
+        var doneLatestSeq = typeof msg.latest_relay_seq === "number" ? msg.latest_relay_seq : 0;
+        void receiptTxChain.then(function () {
+          var failed = receiptSyncBatchFailed;
+          var startSeq = receiptSyncBatchStartSeq;
+          receiptSyncInFlight = false;
+          if (failed || !wsOpen || !peer) return;
+          if (
+            (doneHasMore && persistedReceiptRelaySeq > startSeq) ||
+            (receiptSyncTargetSeq > doneLatestSeq && receiptSyncTargetSeq > persistedReceiptRelaySeq)
+          ) {
+            requestReceiptSync(receiptSyncTargetSeq > doneLatestSeq ? receiptSyncTargetSeq : undefined);
+          }
+        });
         return;
       }
 
@@ -3201,45 +3398,10 @@
         var uReqId = msg.request_id;
         var uPending = uReqId ? pendingPageRequests[uReqId] : null;
         if (!uPending || uPending.cancelled) return;
-        // Honest state: if latest snapshot already shows a newer version than what we & relay hold,
-        // escalate to PC instead of accepting the stale version!
-        var liveSessU =
-          latestSnapshot && latestSnapshot.sessions
-            ? latestSnapshot.sessions[uPending.sessionKey]
-            : null;
-        var isBehindU = isCachedPageBehindSnapshot(uPending.cached, liveSessU);
-        if (isBehindU && pcOnline && !uPending.escalatedToPc) {
-          await escalatePendingPageToPc(uReqId, uPending, "snapshot_ahead");
+        if (await maybeEscalateBehindSnapshot(uReqId, uPending, uPending.cached)) {
           return;
         }
-        delete pendingPageRequests[uReqId];
-        if (uPending.timer) clearTimeout(uPending.timer);
-        if (uPending.metric && !uPending.metric.reported) {
-          uPending.metric.reported = true;
-          reportOpenTiming({
-            source: "local",
-            trigger: uPending.metric.trigger,
-            totalMs:
-              uPending.metric.localMs != null
-                ? uPending.metric.localMs
-                : nowPerfMs() - uPending.metric.startedAtMs,
-            localMs: uPending.metric.localMs,
-          });
-        }
-        ctx.emit({
-          type: "remote.conversationUnchanged",
-          request_id: uReqId,
-          session_key: uPending.sessionKey,
-        });
-        if (Array.isArray(uPending.aliasRequestIds)) {
-          for (var uai = 0; uai < uPending.aliasRequestIds.length; uai++) {
-            ctx.emit({
-              type: "remote.conversationUnchanged",
-              request_id: uPending.aliasRequestIds[uai],
-              session_key: uPending.sessionKey,
-            });
-          }
-        }
+        finishPageRequest(uReqId, { kind: "unchanged", reportLocalTiming: true });
         return;
       }
 
@@ -3262,58 +3424,22 @@
           return;
         }
         var pending = reqId ? pendingPageRequests[reqId] : null;
-        if (pending && pending.cancelled) return;
+        if (!pending || pending.cancelled) return;
         // On a relay-first miss or epoch mismatch while PC is online, escalate directly to PC!
-        if (pending && pending.viaRelayFirst && pcOnline && !pending.escalatedToPc) {
+        if (pending.viaRelayFirst && pcOnline && !pending.escalatedToPc) {
           var missReason = msg.reason === "epoch_mismatch" ? "epoch_changed" : "missing_page";
           await escalatePendingPageToPc(reqId, pending, missReason);
           return;
         }
-        if (reqId) delete pendingPageRequests[reqId];
-        if (pending && pending.timer) clearTimeout(pending.timer);
-        if (pending && pending.cached) {
-          // Local copy was already painted (or paint now if not yet emitted).
-          if (!pending.localEmitted) {
-            ctx.emit({
-              type: "remote.conversation",
-              page: Object.assign({}, pending.cached, { request_id: reqId }),
-            });
-            pending.metric.localMs = nowPerfMs() - pending.metric.startedAtMs;
-          } else {
-            ctx.emit({
-              type: "remote.conversationUnchanged",
-              request_id: reqId,
-              session_key: pending.sessionKey,
-            });
-          }
-          if (Array.isArray(pending.aliasRequestIds)) {
-            for (var mai = 0; mai < pending.aliasRequestIds.length; mai++) {
-              ctx.emit({
-                type: "remote.conversationUnchanged",
-                request_id: pending.aliasRequestIds[mai],
-                session_key: pending.sessionKey,
-              });
-            }
-          }
-          if (pending.metric && !pending.metric.reported) {
-            pending.metric.reported = true;
-            reportOpenTiming({
-              source: "local",
-              trigger: pending.metric.trigger,
-              totalMs:
-                pending.metric.localMs != null
-                  ? pending.metric.localMs
-                  : nowPerfMs() - pending.metric.startedAtMs,
-              localMs: pending.metric.localMs,
-            });
-          }
+        if (pending.cached) {
+          finishPageRequest(reqId, {
+            kind: "unchanged",
+            emitCachedIfNotEmitted: true,
+            reportLocalTiming: true,
+          });
           return;
         }
-        ctx.emit({
-          type: "remote.conversationError",
-          request_id: reqId || "",
-          error: "bridge_offline",
-        });
+        finishPageRequest(reqId, { kind: "error", error: "bridge_offline" });
         return;
       }
 
@@ -3324,7 +3450,25 @@
           opened = await peer.open(msg.envelope, { source: src });
           schedulePersistPeerState();
         } catch (_err) {
-          // Invalid signature, tampered AAD/ciphertext, replay, or old snapshot -> silently drop.
+          // A genuine live snapshot at the same rev as a relay sync snapshot already passed
+          // ECDSA + live ReplayWindow + AEAD + snapshot_rev checks before SnapshotGuard threw duplicate_snapshot.
+          if (
+            _err &&
+            _err.code === "duplicate_snapshot" &&
+            src === "live" &&
+            msg.envelope.hdr &&
+            msg.envelope.hdr.type === "snapshot" &&
+            msg.envelope.hdr.meta &&
+            typeof msg.envelope.hdr.meta.snapshot_rev === "number" &&
+            !syncSnapshotSigs[msg.envelope.hdr.stream_epoch + ":" + msg.envelope.hdr.seq]
+          ) {
+            schedulePersistPeerState();
+            recordConnConfirmedSnap({
+              pairingGen: Number(msg.envelope.hdr.pairing_gen || (peer.session ? peer.session.pairingGen : 0)),
+              streamEpoch: Number(msg.envelope.hdr.stream_epoch || 0),
+              rev: Number(msg.envelope.hdr.meta.snapshot_rev),
+            });
+          }
           return;
         }
         if (!opened.complete) {
@@ -3343,6 +3487,9 @@
         }
 
         if (opened.type === "snapshot" || opened.type === "stream_reset") {
+          if (src === "sync" && opened.type === "snapshot" && opened.hdr) {
+            syncSnapshotSigs[opened.hdr.stream_epoch + ":" + opened.hdr.seq] = true;
+          }
           var snap = opened.type === "stream_reset" ? opened.payload.snapshot : opened.payload;
           if (snap && snap.v === 1) {
             return {
@@ -3370,75 +3517,40 @@
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_v3") >= 0;
           pcSupportsRouteMapMulti =
             Array.isArray(peerHello.features) && peerHello.features.indexOf("route_map_multi") >= 0;
-          if (
-            lastCommittedSnap &&
-            pcOnline &&
-            Number(peerHello.stream_epoch || 0) === lastCommittedSnap.streamEpoch &&
-            Number(peerHello.last_sent_snapshot_rev || 0) <= lastCommittedSnap.rev
-          ) {
-            liveStateConfirmedForConn = true;
-            emitSnapshotToUiSync(lastCommittedSnap.snapshot, {
-              online: true,
-              liveSynced: true,
-              stale: false,
-            });
-          } else if (wsOpen && peer) {
-            // Request fresh snapshot if PC hello shows a newer epoch/rev than cached.
-            var reHelloEnvs = await peer.seal(
-              "hello",
-              peer.buildHelloPayload({
-                lastReceiptRelaySeq: persistedReceiptRelaySeq,
-                encodings: getSupportedEncodings(),
-                features: ROUTE_MAP_FEATURES.slice(),
-              })
-            );
-            for (var rhi = 0; rhi < reHelloEnvs.length; rhi++) {
-              sendWsJson({ type: "envelope", envelope: reHelloEnvs[rhi] });
-            }
+          var helloCoord = {
+            pairingGen: Number(opened.hdr.pairing_gen || (peer.session ? peer.session.pairingGen : 0)),
+            streamEpoch: Number(peerHello.stream_epoch || opened.hdr.stream_epoch || 0),
+            rev: Number(peerHello.last_sent_snapshot_rev || 0),
+          };
+          recordConnConfirmedSnap(helloCoord);
+          if (!lastCommittedSnap || compareSnapCoords(helloCoord, lastCommittedSnap) > 0) {
+            await sendSignedHello(false);
           }
           return;
         }
 
         if (opened.type === "heartbeat") {
           clearRecoveryProbeTimer();
-          if (opened.notices && opened.notices.staleSnapshotDetected && latestSnapshot) {
-            liveStateConfirmedForConn = false;
-            emitSnapshotToUiSync(latestSnapshot, { online: pcOnline, liveSynced: false, stale: true });
-            ctx.setStatus({ state: "warn", label: "状态可能滞后，正在重新同步", online: true });
-            if (wsOpen && peer) {
-              var hbHelloEnvs = await peer.seal(
-                "hello",
-                peer.buildHelloPayload({
-                  lastReceiptRelaySeq: persistedReceiptRelaySeq,
-                  encodings: getSupportedEncodings(),
-                  features: ROUTE_MAP_FEATURES.slice(),
-                })
-              );
-              for (var hbi = 0; hbi < hbHelloEnvs.length; hbi++) {
-                sendWsJson({ type: "envelope", envelope: hbHelloEnvs[hbi] });
-              }
+          var hbCoord =
+            opened.payload && typeof opened.payload.latest_snapshot_rev === "number"
+              ? {
+                  pairingGen: Number(opened.hdr.pairing_gen || (peer.session ? peer.session.pairingGen : 0)),
+                  streamEpoch: Number(opened.payload.stream_epoch || opened.hdr.stream_epoch || 0),
+                  rev: Number(opened.payload.latest_snapshot_rev),
+                }
+              : null;
+          var isBehindHb = Boolean(
+            hbCoord && (!lastCommittedSnap || compareSnapCoords(lastCommittedSnap, hbCoord) < 0)
+          );
+          if (isBehindHb) {
+            recordConnConfirmedSnap(hbCoord, { online: pcOnline, stale: true });
+            if (latestSnapshot) {
+              ctx.setStatus({ state: "warn", label: "状态可能滞后，正在重新同步", online: true });
             }
-          } else if (
-            lastCommittedSnap &&
-            pcOnline &&
-            !liveStateConfirmedForConn &&
-            opened.payload &&
-            Number(opened.payload.stream_epoch || opened.hdr.stream_epoch || 0) === lastCommittedSnap.streamEpoch &&
-            Number(opened.payload.latest_snapshot_rev || 0) <= lastCommittedSnap.rev
-          ) {
-            liveStateConfirmedForConn = true;
-            emitSnapshotToUiSync(lastCommittedSnap.snapshot, {
-              online: true,
-              liveSynced: true,
-              stale: false,
-            });
+            await sendSignedHello(false);
+          } else if (hbCoord) {
+            recordConnConfirmedSnap(hbCoord);
           }
-          return;
-        }
-
-        if (opened.type === "history_manifest") {
-          latestManifest = opened.payload;
-          void idbPut(db, "kv", "history_manifest", latestManifest).catch(function () {});
           return;
         }
 
@@ -3449,11 +3561,7 @@
             void idbPut(db, "kv", "latest_quota", qPayload).catch(function () {});
             ctx.emit({ type: "remote.quota", quota: qPayload });
             if (latestSnapshot) {
-              emitSnapshotToUiSync(latestSnapshot, {
-                online: pcOnline,
-                liveSynced: pcOnline && liveStateConfirmedForConn,
-                stale: false,
-              });
+              emitSnapshotToUiSync(latestSnapshot, { online: pcOnline && wsOpen, stale: false });
             }
           }
           return;
@@ -3462,6 +3570,18 @@
         if (opened.type === "commands_list") {
           if (opened.payload && opened.payload.v === 1) {
             ctx.emit({ type: "remote.commandsList", data: opened.payload });
+          }
+          return;
+        }
+
+        if (opened.type === "push_test_result") {
+          var ptRes = opened.payload || {};
+          var ptId = typeof ptRes.request_id === "string" ? ptRes.request_id : "";
+          var ptEntry = ptId ? pendingPushTestRequests[ptId] : null;
+          if (ptEntry) {
+            delete pendingPushTestRequests[ptId];
+            if (ptEntry.timer) clearTimeout(ptEntry.timer);
+            ptEntry.resolve(ptRes);
           }
           return;
         }
@@ -3561,20 +3681,19 @@
             return;
           }
 
-          var matchedReqId =
-            (msg.request_id && pendingPageRequests[msg.request_id] ? msg.request_id : null) ||
-            (page.request_id && pendingPageRequests[page.request_id] ? page.request_id : null);
-          if (matchedReqId) {
-            var directReq = pendingPageRequests[matchedReqId];
-            // Item 6: Verify authenticated session_key (and epoch on paginated requests) matches request.
+          // Match by explicit request_id ONLY when one is carried; fall back by session only when absent.
+          var respReqId = msg.request_id || page.request_id || null;
+          var matchedReqId = null;
+          if (respReqId) {
+            var directReq = pendingPageRequests[respReqId] || null;
             if (
-              directReq.sessionKey !== page.session_key ||
-              (directReq.beforeCursor && directReq.transcriptEpoch && page.transcript_epoch !== directReq.transcriptEpoch)
+              directReq &&
+              directReq.sessionKey === page.session_key &&
+              (!directReq.beforeCursor || !directReq.transcriptEpoch || page.transcript_epoch === directReq.transcriptEpoch)
             ) {
-              matchedReqId = null;
+              matchedReqId = respReqId;
             }
-          }
-          if (!matchedReqId) {
+          } else {
             var pKeys = Object.keys(pendingPageRequests);
             for (var pi = 0; pi < pKeys.length; pi++) {
               var candReq = pendingPageRequests[pKeys[pi]];
@@ -3590,37 +3709,20 @@
             }
           }
           var pReq = matchedReqId ? pendingPageRequests[matchedReqId] : null;
-          if (matchedReqId) delete pendingPageRequests[matchedReqId];
-          if (pReq && pReq.timer) clearTimeout(pReq.timer);
           var cursorKey = pReq ? pReq.beforeCursor || "latest" : "latest";
-          if (pReq && !pReq.cancelled) {
-            var outPage =
-              matchedReqId && matchedReqId !== page.request_id
-                ? Object.assign({}, page, { request_id: matchedReqId })
-                : page;
-            ctx.emit({ type: "remote.conversation", page: outPage });
-            if (Array.isArray(pReq.aliasRequestIds)) {
-              for (var pai = 0; pai < pReq.aliasRequestIds.length; pai++) {
-                ctx.emit({
-                  type: "remote.conversationUnchanged",
-                  request_id: pReq.aliasRequestIds[pai],
-                  session_key: pReq.sessionKey,
-                });
-              }
-            }
-            if (pReq.metric && !pReq.metric.reported && !pReq.beforeCursor) {
-              pReq.metric.reported = true;
-              var resSource = src === "cache" ? "relay" : "pc";
-              reportOpenTiming({
-                source: resSource,
-                trigger: pReq.metric.trigger,
-                totalMs: nowPerfMs() - pReq.metric.startedAtMs,
-                localMs: pReq.metric.localMs,
-                pcReason: resSource === "pc" ? pReq.pcReason : null,
-              });
-            }
-          }
           void saveCachedPage(page, cursorKey, cursorKey === "latest" ? relayMetaObj : null);
+          if (matchedReqId && pReq && !pReq.cancelled) {
+            if (src === "cache" && !pReq.beforeCursor && !pReq.isMissingRange && (await maybeEscalateBehindSnapshot(matchedReqId, pReq, page))) {
+              pReq.cached = page;
+              pReq.localEmitted = true;
+              ctx.emit({
+                type: "remote.conversation",
+                page: Object.assign({}, page, { request_id: matchedReqId, __fromLocalCache: true }),
+              });
+              return;
+            }
+            finishPageRequest(matchedReqId, { kind: "page", page: page, source: src });
+          }
           return;
         }
 
@@ -3638,7 +3740,8 @@
           }
           void commitReceiptAtomically(
             rcpt,
-            typeof msg.relay_seq === "number" ? msg.relay_seq : persistedReceiptRelaySeq
+            typeof msg.relay_seq === "number" ? msg.relay_seq : persistedReceiptRelaySeq,
+            src === "sync"
           );
           return;
         }
@@ -3669,14 +3772,7 @@
             rmaErrPending.resolve(null);
             return;
           }
-          var ep = pendingPageRequests[eReqId];
-          delete pendingPageRequests[eReqId];
-          if (ep && ep.timer) clearTimeout(ep.timer);
-          ctx.emit({
-            type: "remote.conversationError",
-            request_id: eReqId,
-            error: opened.payload.error || "unreadable",
-          });
+          finishPageRequest(eReqId, { kind: "error", error: opened.payload.error || "unreadable" });
         }
       }
     }
@@ -3705,18 +3801,14 @@
       entry.timer = setTimeout(function () {
         var cur = pendingPageRequests[reqId];
         if (!cur) return;
-        delete pendingPageRequests[reqId];
         if (cur.cached) {
-          ctx.emit({
-            type: "remote.conversation",
-            page: Object.assign({}, cur.cached, { request_id: reqId }),
+          finishPageRequest(reqId, {
+            kind: "unchanged",
+            emitCachedIfNotEmitted: true,
+            reportLocalTiming: true,
           });
         } else {
-          ctx.emit({
-            type: "remote.conversationError",
-            request_id: reqId,
-            error: "bridge_offline",
-          });
+          finishPageRequest(reqId, { kind: "error", error: "bridge_offline" });
         }
       }, delayMs);
     }
@@ -3765,6 +3857,30 @@
         return true;
       }
       return false;
+    }
+
+    async function maybeEscalateBehindSnapshot(reqId, entry, pageToCheck) {
+      if (!entry || !pcOnline || entry.escalatedToPc) return false;
+      var liveSess =
+        latestSnapshot && latestSnapshot.sessions ? latestSnapshot.sessions[entry.sessionKey] : null;
+      if (!isCachedPageBehindSnapshot(pageToCheck, liveSess)) return false;
+      await escalatePendingPageToPc(reqId, entry, "snapshot_ahead");
+      return true;
+    }
+
+    function checkOpenConversationCacheOnReturn() {
+      if (!activeWatchedSessionKey || !wsOpen || !peer || !relaySupportsRelayFirst || document.hidden) {
+        return;
+      }
+      void handlePageReadConversation({
+        v: 1,
+        request_id: "fg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        session_key: activeWatchedSessionKey,
+        limit: 30,
+        trigger: "refresh",
+        skip_local_emit: true,
+        skip_open_timing: true,
+      });
     }
 
     async function escalatePendingPageToPc(reqId, entry, reason) {
@@ -3833,9 +3949,7 @@
               existingEntry.aliasRequestIds.push(req.request_id);
               return;
             }
-            existingEntry.cancelled = true;
-            if (existingEntry.timer) clearTimeout(existingEntry.timer);
-            delete pendingPageRequests[existingKeys[ek]];
+            finishPageRequest(existingKeys[ek], { kind: "replace" });
           }
         }
       }
@@ -3849,6 +3963,8 @@
         latestSnapshot.sessions[req.session_key].version
           ? latestSnapshot.sessions[req.session_key].version.transcript_epoch
           : null);
+      var skipLocalEmit = Boolean(req && req.skip_local_emit);
+      var skipOpenTiming = Boolean(req && req.skip_open_timing);
       var effReq = Object.assign({}, req);
       if (knownEpoch && !effReq.transcript_epoch) {
         effReq.transcript_epoch = knownEpoch;
@@ -3857,6 +3973,8 @@
       delete effReq.missing_range;
       delete effReq.trigger;
       delete effReq.started_at_ms;
+      delete effReq.skip_local_emit;
+      delete effReq.skip_open_timing;
 
       // Reserve single-flight slot synchronously BEFORE any await so concurrent opens coalesce cleanly.
       var slotEntry = {
@@ -3865,6 +3983,7 @@
         beforeCursor: effReq.before_cursor || null,
         isMissingRange: isMissingRange,
         isResetReq: isResetReq,
+        skipOpenTiming: skipOpenTiming,
         cancelled: false,
         aliasRequestIds: [],
         cached: null,
@@ -3885,38 +4004,27 @@
       };
       pendingPageRequests[effReq.request_id] = slotEntry;
 
-      var finishCancelledOrLocal = function (emitUnchanged) {
-        if (pendingPageRequests[effReq.request_id] === slotEntry) {
-          delete pendingPageRequests[effReq.request_id];
-        }
-        if (slotEntry.timer) clearTimeout(slotEntry.timer);
-        if (emitUnchanged) {
-          ctx.emit({ type: "remote.conversationUnchanged", request_id: effReq.request_id, session_key: effReq.session_key });
-          for (var ci = 0; ci < slotEntry.aliasRequestIds.length; ci++) {
-            ctx.emit({ type: "remote.conversationUnchanged", request_id: slotEntry.aliasRequestIds[ci], session_key: effReq.session_key });
-          }
-        }
-      };
-
       // Step 1: Read IndexedDB copy and paint it AT ONCE (never hold it back for a 6s timeout!).
       var cacheRes = isResetReq
         ? { page: null, relayMeta: null, transcriptEpoch: null }
         : await getCachedConversationEntry(effReq.session_key, effReq.transcript_epoch, effReq.before_cursor);
       if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-        finishCancelledOrLocal(true);
+        finishPageRequest(effReq.request_id, { kind: "cancel" });
         return;
       }
       var cached = cacheRes.page;
       slotEntry.cached = cached || null;
       var localMs = null;
       if (cached) {
-        ctx.emit({
-          type: "remote.conversation",
-          page: Object.assign({}, cached, {
-            request_id: effReq.request_id,
-            __fromLocalCache: Boolean(wsOpen && !effReq.before_cursor && !isMissingRange),
-          }),
-        });
+        if (!skipLocalEmit) {
+          ctx.emit({
+            type: "remote.conversation",
+            page: Object.assign({}, cached, {
+              request_id: effReq.request_id,
+              __fromLocalCache: Boolean(wsOpen && !effReq.before_cursor && !isMissingRange),
+            }),
+          });
+        }
         slotEntry.localEmitted = true;
         localMs = nowPerfMs() - openStartMs;
         slotEntry.metric.localMs = localMs;
@@ -3924,30 +4032,27 @@
 
       // Immutable historical older pages already in IndexedDB need zero network!
       if (effReq.before_cursor && cached && !isMissingRange) {
-        finishCancelledOrLocal(false);
+        finishPageRequest(effReq.request_id, { kind: "unchanged", silent: true });
         return;
       }
 
       // Offline without WebSocket: cached copy already painted (or report offline error).
       if (!wsOpen || !peer) {
-        finishCancelledOrLocal(false);
         if (cached) {
-          if (!effReq.before_cursor) {
-            reportOpenTiming({ source: "local", trigger: openTrigger, totalMs: localMs, localMs: localMs });
-          }
+          finishPageRequest(effReq.request_id, {
+            kind: "unchanged",
+            silent: true,
+            reportLocalTiming: !effReq.before_cursor,
+          });
           return;
         }
-        ctx.emit({
-          type: "remote.conversationError",
-          request_id: effReq.request_id,
-          error: "bridge_offline",
-        });
+        finishPageRequest(effReq.request_id, { kind: "error", error: "bridge_offline" });
         return;
       }
 
       var convKey = sessionKeyToConvKey[effReq.session_key] || (await peer.convKey(effReq.session_key));
       if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-        finishCancelledOrLocal(true);
+        finishPageRequest(effReq.request_id, { kind: "cancel" });
         return;
       }
       slotEntry.convKey = convKey;
@@ -3970,7 +4075,7 @@
             ? await peer.pageKey(effReq.session_key, cached.transcript_epoch, null)
             : null);
         if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-          finishCancelledOrLocal(true);
+          finishPageRequest(effReq.request_id, { kind: "cancel" });
           return;
         }
         var knownAsOfRev =
@@ -4009,7 +4114,7 @@
           ? await peer.pageKey(effReq.session_key, effReq.transcript_epoch, effReq.before_cursor || null)
           : null;
         if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-          finishCancelledOrLocal(true);
+          finishPageRequest(effReq.request_id, { kind: "cancel" });
           return;
         }
         armPendingPageTimeout(effReq.request_id, slotEntry, 6000);
@@ -4026,7 +4131,7 @@
         ? await peer.pageKey(effReq.session_key, effReq.transcript_epoch, effReq.before_cursor || null)
         : null;
       if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-        finishCancelledOrLocal(true);
+        finishPageRequest(effReq.request_id, { kind: "cancel" });
         return;
       }
       armPendingPageTimeout(effReq.request_id, slotEntry, 6000);
@@ -4038,7 +4143,7 @@
       if (livePageKey) reqMeta.page_key = livePageKey;
       var envs = await peer.seal("conversation_request", effReq, { meta: reqMeta });
       if (slotEntry.cancelled || (isNewestPageReq && myOpSeq !== openOpSeq)) {
-        finishCancelledOrLocal(true);
+        finishPageRequest(effReq.request_id, { kind: "cancel" });
         return;
       }
       schedulePersistPeerState();
@@ -4141,6 +4246,8 @@
       var el = document.getElementById("loa-push-prompt");
       if (!el) return;
       var rootEl = document.getElementById("loa-root");
+      var perm = getNotificationPermission();
+      var needsRenewalTap = !pushSubscribed && pushNeedsTapRenewal && perm === "granted";
       var shouldShow =
         !locked &&
         !revoked &&
@@ -4149,34 +4256,42 @@
         !isIosBrowserTab() &&
         (!rootEl || !rootEl.hidden) &&
         !pushSubscribed &&
-        getNotificationPermission() === "default" &&
-        !isPushPromptDismissed();
+        (needsRenewalTap || (perm === "default" && !isPushPromptDismissed()));
 
       if (!shouldShow) {
         el.hidden = true;
+        delete el.dataset.promptMode;
         if (el.innerHTML) el.innerHTML = "";
         return;
       }
-      if (!el.hidden && document.getElementById("loa-btn-prompt-enable-push")) {
+      var nextMode = needsRenewalTap ? "renew" : "default";
+      if (!el.hidden && el.dataset.promptMode === nextMode && document.getElementById("loa-btn-prompt-enable-push")) {
         return;
       }
+      el.dataset.promptMode = nextMode;
+      var promptLabel = needsRenewalTap ? "通知需要重新订阅" : "还没开启通知";
+      var btnLabel = needsRenewalTap ? "恢复" : "开启";
       el.innerHTML =
-        '<span class="loa-push-prompt-text">还没开启通知</span>' +
-        '<button type="button" class="loa-push-prompt-enable" id="loa-btn-prompt-enable-push">开启</button>' +
+        '<span class="loa-push-prompt-text">' + promptLabel + '</span>' +
+        '<button type="button" class="loa-push-prompt-enable" id="loa-btn-prompt-enable-push">' + btnLabel + '</button>' +
         '<button type="button" class="loa-push-prompt-close" id="loa-btn-prompt-dismiss-push" aria-label="暂不开启" title="暂不开启">×</button>';
       el.hidden = false;
 
       var enableBtn = document.getElementById("loa-btn-prompt-enable-push");
       if (enableBtn) {
         enableBtn.addEventListener("click", function () {
-          // Call directly in tap handler so Notification.requestPermission() runs synchronously in the user gesture.
+          // Call directly in tap handler so requestPermission / pushManager.subscribe runs synchronously in the user gesture.
           void subscribeWebPushOnTap({ fromPrompt: true });
         });
       }
       var dismissBtn = document.getElementById("loa-btn-prompt-dismiss-push");
       if (dismissBtn) {
         dismissBtn.addEventListener("click", function () {
-          markPushPromptDismissed();
+          if (needsRenewalTap) {
+            pushNeedsTapRenewal = false;
+          } else {
+            markPushPromptDismissed();
+          }
           syncPushPromptBar();
         });
       }
@@ -4258,12 +4373,14 @@
               pushAutoSyncDoneThisLoad = true;
               return;
             }
+            var subKeyId = await computePushSubKeyIdWeb(subJson.keys.p256dh, subJson.keys.auth);
             var saveRes = await apiJson("POST", "/api/push/subscribe", {
               endpoint: subJson.endpoint,
-              keys: subJson.keys,
+              sub_key_id: subKeyId,
             });
             if (saveRes.ok) {
               pushSubscribed = true;
+              pushNeedsTapRenewal = false;
               pushAutoSyncDoneThisLoad = true;
               void syncPushKeysToPc(subJson.keys);
               syncPushPromptBar();
@@ -4273,7 +4390,13 @@
               }
             }
           } catch (_e) {
-            // Silent self-heal: never interrupt the user with an error banner.
+            // If automatic renewal fails (e.g. iOS requires a user tap for pushManager.subscribe),
+            // surface the existing prompt bar so one tap restores notifications without re-pairing.
+            pushAutoSyncDoneThisLoad = true;
+            if (!pushSubscribed && getNotificationPermission() === "granted") {
+              pushNeedsTapRenewal = true;
+              syncPushPromptBar();
+            }
           } finally {
             pushAutoSyncInFlight = false;
           }
@@ -4374,6 +4497,14 @@
 
     async function sendTestPushOnTap(btn) {
       if (testPushInFlight) return;
+      if (!wsOpen || !peer) {
+        setNotifySheetMsg("当前未连接中继，无法发送测试通知。", "err");
+        return;
+      }
+      if (!pcOnline) {
+        setNotifySheetMsg("电脑端当前离线，无法发送测试通知。", "err");
+        return;
+      }
       testPushInFlight = true;
       if (btn) {
         btn.disabled = true;
@@ -4381,22 +4512,46 @@
       }
       setNotifySheetMsg("约 4 秒后发送，现在可先锁屏查看效果…", "info");
       try {
-        var res = await apiJson("POST", "/api/push/test", {});
-        if (res.status === 429) {
-          setNotifySheetMsg("发送太频繁，请几秒后再试。", "err");
-          return;
+        var requestId = "pt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+        var resultPromise = new Promise(function (resolve) {
+          var timer = setTimeout(function () {
+            delete pendingPushTestRequests[requestId];
+            resolve({ sent: false, reason: "timeout" });
+          }, 15000);
+          pendingPushTestRequests[requestId] = { resolve: resolve, timer: timer };
+        });
+        var envs = await peer.seal("push_test_request", {
+          v: 1,
+          request_id: requestId,
+        });
+        schedulePersistPeerState();
+        for (var i = 0; i < envs.length; i++) {
+          sendWsJson({ type: "envelope", envelope: envs[i] });
         }
-        if (!res.ok) {
-          setNotifySheetMsg(friendlyErrorMessage(res.json.error, res.json.message), "err");
-          return;
-        }
-        var d = res.json || {};
+        var d = (await resultPromise) || {};
         if (typeof d.push_subscribed === "boolean") {
           pushSubscribed = d.push_subscribed;
           syncPushPromptBar();
         }
+        if (d.rate_limited || d.reason === "rate_limited") {
+          setNotifySheetMsg("发送太频繁，请几秒后再试。", "err");
+          return;
+        }
         if (d.sent) {
-          setNotifySheetMsg("测试通知已发出，请锁屏查看。", "ok");
+          setNotifySheetMsg(
+            d.empty
+              ? "已发出简化提醒，请点「重新订阅」同步密钥后再试。"
+              : "测试通知已发出，请锁屏查看。",
+            "ok"
+          );
+          return;
+        }
+        if (d.reason === "pc_offline" || d.reason === "ws_closed") {
+          setNotifySheetMsg("电脑端已离线，无法发送测试通知。", "err");
+          return;
+        }
+        if (d.reason === "no_push_keys" || d.reason === "key_mismatch") {
+          setNotifySheetMsg("电脑端尚未同步当前推送密钥，请点「重新订阅」后再试。", "err");
           return;
         }
         if (d.reason === "no_subscription") {
@@ -4412,6 +4567,10 @@
             "原推送订阅已失效（HTTP " + (d.status != null ? d.status : 410) + "），请重新订阅。",
             "err"
           );
+          return;
+        }
+        if (d.reason === "timeout") {
+          setNotifySheetMsg("等待电脑端响应超时，请确认电脑端在线并已更新。", "err");
           return;
         }
         var detail = d.status != null ? "HTTP " + d.status : String(d.reason || "网络异常");
@@ -4441,15 +4600,17 @@
           }
           return;
         }
-        // Must be called directly before any await so iOS recognizes the tap gesture.
-        var perm = await root.Notification.requestPermission();
-        syncPushPromptBar();
-        if (perm !== "granted") {
-          if (!fromPrompt) {
-            renderNotifySheet();
-            setNotifySheetMsg("通知权限未开启。请在 iPhone「设置 → 通知 → LoA」中允许通知后再试。", "err");
+        if (getNotificationPermission() !== "granted") {
+          // Must be called directly before any await so iOS recognizes the tap gesture.
+          var perm = await root.Notification.requestPermission();
+          syncPushPromptBar();
+          if (perm !== "granted") {
+            if (!fromPrompt) {
+              renderNotifySheet();
+              setNotifySheetMsg("通知权限未开启。请在 iPhone「设置 → 通知 → LoA」中允许通知后再试。", "err");
+            }
+            return;
           }
-          return;
         }
         if (!("serviceWorker" in navigator)) {
           if (!fromPrompt) {
@@ -4473,9 +4634,10 @@
         }
         var sub = await ensurePushSubscriptionMatchesVapid(reg, keyRes.json.public_key);
         var subJson = sub.toJSON();
+        var subKeyId = await computePushSubKeyIdWeb(subJson.keys.p256dh, subJson.keys.auth);
         var saveRes = await apiJson("POST", "/api/push/subscribe", {
           endpoint: subJson.endpoint,
-          keys: subJson.keys,
+          sub_key_id: subKeyId,
         });
         if (!saveRes.ok) {
           if (!fromPrompt) {
@@ -4484,6 +4646,7 @@
           return;
         }
         pushSubscribed = true;
+        pushNeedsTapRenewal = false;
         pushAutoSyncDoneThisLoad = true;
         void syncPushKeysToPc(subJson.keys);
         syncPushPromptBar();
@@ -4521,13 +4684,14 @@
       if (awaySinceMs === null) {
         awaySinceMs = Date.now();
       }
+      justPreloadedSessionKey = null;
       clearRecoveryProbeTimer();
+      flushPendingOpenSendTiming("send");
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
       if (wsOpen) {
-        sendWsJson({ type: "watch_session", conv_key: null });
         sendWsJson({ type: "presence", state: "away" });
       } else if (!locked && peer) {
         fireSimplePost("/api/auth/away", { keepalive: true });
@@ -4553,54 +4717,39 @@
       if (recoveryInFlight) return;
       recoveryInFlight = true;
       reconnectAttempts = 0;
-      liveStateConfirmedForConn = false;
+      clearConnLiveState();
 
       // Show allowed cached snapshot immediately as read-only while confirming live state.
       if (latestSnapshot) {
-        emitSnapshotToUiSync(latestSnapshot, { online: pcOnline, liveSynced: false, stale: false });
+        emitRemoteLive({ online: pcOnline && wsOpen, stale: false });
       }
 
-      if (!wsOpen) {
-        // Immediate socket rebuild (zero 30s backoff!).
+      if (!wsOpen && (!ws || ws.readyState !== 0)) {
         recoveryInFlight = false;
         connectWebSocket();
         return;
       }
 
       // Step 3: Demand an authenticated answer within ~3 s; rebuild WS at once on timeout!
-      sendWsJson({ type: "presence", state: "active" });
-      void (async function () {
-        try {
-          var encs = getSupportedEncodings();
-          var feats = ROUTE_MAP_FEATURES.slice();
-          sendWsJson({ type: "client_capabilities", capabilities: { encodings: encs, features: feats } });
-          var helloEnvs = await peer.seal(
-            "hello",
-            peer.buildHelloPayload({
-              lastReceiptRelaySeq: persistedReceiptRelaySeq,
-              encodings: encs,
-              features: feats,
-            })
-          );
-          for (var hi = 0; hi < helloEnvs.length; hi++) {
-            sendWsJson({ type: "envelope", envelope: helloEnvs[hi] });
-          }
-          if (activeWatchedSessionKey) {
-            void sendWatchSessionToRelay(activeWatchedSessionKey);
-          }
-          sendWsJson({
-            type: "receipt_sync_request",
-            since_relay_seq: persistedReceiptRelaySeq,
-            limit: 200,
-          });
-        } catch (_e) {}
-      })();
+      // A socket that is still connecting is reused under the same limit: it may have died in the background.
+      if (wsOpen) {
+        sendWsJson({ type: "presence", state: "active" });
+        void (async function () {
+          try {
+            await sendSignedHello(true);
+            if (activeWatchedSessionKey) {
+              void sendWatchSessionToRelay(activeWatchedSessionKey);
+              checkOpenConversationCacheOnReturn();
+            }
+          } catch (_e) {}
+        })();
+      }
 
       if (recoveryProbeTimer) clearTimeout(recoveryProbeTimer);
       recoveryProbeTimer = setTimeout(function () {
         recoveryProbeTimer = null;
         recoveryInFlight = false;
-        if (!locked && !revoked && peer && !document.hidden && !liveStateConfirmedForConn) {
+        if (!locked && !revoked && peer && !document.hidden && !isLiveSyncedNow()) {
           reconnectAttempts = 0;
           connectWebSocket();
         }
@@ -4628,7 +4777,7 @@
         if (!document.hidden) {
           if (locked && activeGateMode === "locked") {
             maybeScheduleAutoFaceId();
-          } else if ((ev && ev.persisted) || !wsOpen || !liveStateConfirmedForConn) {
+          } else if ((ev && ev.persisted) || !wsOpen || !isLiveSyncedNow()) {
             runForegroundRecovery();
           }
         }
@@ -4816,6 +4965,7 @@
       fastBootActive = false;
       fastBootSettled = true;
       hideAuthGate({ skipAutoOpen: true });
+      markBootReady();
       var verifyHandled = false;
       if (st.initial_conversation) {
         verifyHandled = await applyInitialConversationFromVerify(st.initial_conversation);
@@ -4946,8 +5096,7 @@
       if (deviceRecord && deviceRecord.session && !peer) {
         try {
           peer = new mod.TransportPeer(deviceRecord.session, deviceRecord.peerState || {});
-          lastReceiptRelaySeq = Number(deviceRecord.lastReceiptRelaySeq || 0);
-          persistedReceiptRelaySeq = lastReceiptRelaySeq;
+          persistedReceiptRelaySeq = Number(deviceRecord.lastReceiptRelaySeq || 0);
         } catch (_e) {
           peer = null;
         }
@@ -5000,6 +5149,7 @@
         if (peer && !locked) {
           if (pendingOpenIntent) pendingOpenIntent.awaitingServerPush = false;
           hideAuthGate();
+          markBootReady();
           await loadCachedSnapshotAndReceipts();
           updateStatusBar();
           scheduleReconnect();
@@ -5011,7 +5161,7 @@
 
       // Empty 404 or rejected response (e.g. wrong/revoked gate in split mode) MUST NEVER erase pairing!
       if (!stRes.ok) {
-        if (fastBootSettled && stRes.status !== 404) return;
+        if (fastBootSettled && stRes.status >= 500) return;
         fastBootSettled = false;
         renderConnectionNotAcceptedGate("rejected");
         return;
@@ -5054,8 +5204,15 @@
         return;
       }
 
-      // If fast-boot WebSocket already received relay_ready and opened the UI, do not reconnect or overwrite!
+      // If fast-boot WebSocket already received relay_ready and opened the UI, still handle revocation/mismatch.
       if (fastBootSettled) {
+        if (!st.paired || !peer || (st.device_id && peer.session.deviceId !== st.device_id)) {
+          fastBootSettled = false;
+          await finishAuthenticatedBoot(st, {
+            buildIdHeader: stRes.buildId,
+            alreadyConnectingWs: startedFastWs,
+          });
+        }
         return;
       }
 
@@ -5194,8 +5351,8 @@
           bytesReceived: bytesReceived,
           convKeyCount: Object.keys(convKeyToSessionKey).length,
           convKeys: Object.assign({}, convKeyToSessionKey),
-          hasManifest: Boolean(latestManifest),
           pushSubscribed: pushSubscribed,
+          pushNeedsTapRenewal: pushNeedsTapRenewal,
           showReplyContent: showReplyContent,
           pushSubKeyId: lastPushSubKeys ? lastPushSubKeys.sub_key_id : null,
           faceIdInFlight: Boolean(faceIdInFlight),
@@ -5204,7 +5361,8 @@
           routeMapAssetsLoaded: Boolean(root.LoaRouteMap),
           relaySupportsRouteMap: relaySupportsRouteMap,
           relaySupportsRelayFirst: relaySupportsRelayFirst,
-          liveStateConfirmed: liveStateConfirmedForConn,
+          liveStateConfirmed: isLiveSyncedNow(),
+          pendingPageRequestCount: Object.keys(pendingPageRequests).length,
           lastOpenTiming: lastOpenTiming,
           pcSupportsRouteMap: pcSupportsRouteMap,
           pcSupportsRouteMapV3: pcSupportsRouteMapV3,

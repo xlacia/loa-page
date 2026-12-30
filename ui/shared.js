@@ -41,7 +41,6 @@
 
   var rootEl = document.getElementById("loa-root");
   var menuEl = document.getElementById("loa-menu");
-  var tipEl = document.getElementById("loa-tooltip");
   var modalBackdropEl = document.getElementById("loa-modal-backdrop");
   var toastEl = document.getElementById("loa-toast");
   var convOverlayEl = document.getElementById("loa-conv-overlay");

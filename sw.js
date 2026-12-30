@@ -1,4 +1,4 @@
-/* loa-build-id: loa-ae9296e0ec88 */
+/* loa-build-id: loa-9fec4995bea5 */
 /* LordOfAgent Remote PWA Service Worker
  * Precaches the offline shell, shared /ui/ assets, and /transport/*.mjs.
  * Never caches /api/, /ws, /auth, /build-id.js, or any fake/fixture script.
@@ -173,15 +173,30 @@ self.addEventListener("message", function (event) {
 });
 
 self.addEventListener("push", function (event) {
+  if (!event.data) {
+    event.waitUntil(
+      self.registration.showNotification("LoA 提醒", {
+        body: "打开查看最新状态",
+        icon: "./icon-knot-192.png",
+        badge: "./icon-knot-192.png",
+        tag: "loa-update",
+        renotify: true,
+        data: {
+          event: "update",
+          conv_key: null,
+          notification_id: null,
+        },
+      })
+    );
+    return;
+  }
   var payload = {};
-  if (event.data) {
+  try {
+    payload = event.data.json();
+  } catch (_e) {
     try {
-      payload = event.data.json();
-    } catch (_e) {
-      try {
-        payload = { event: String(event.data.text() || "") };
-      } catch (_e2) {}
-    }
+      payload = { event: String(event.data.text() || "") };
+    } catch (_e2) {}
   }
   var evType = String(payload.event || "turn_completed");
   var title;

@@ -137,9 +137,16 @@
       return;
     }
 
+    function markConnected() {
+      if (connected || activeTransport !== transport) return;
+      connected = true;
+      flushPendingOutbox();
+    }
+
     var ctx = {
       emit: emitToPage,
       setStatus: notifyStatus,
+      onReady: markConnected,
       authGateEl: authGateEl,
       params: params,
     };
@@ -147,22 +154,15 @@
     try {
       var res = activeTransport.connect(ctx);
       if (res && typeof res.then === "function") {
-        res.then(
-          function () {
-            connected = true;
-            flushPendingOutbox();
-          },
-          function (err) {
-            notifyStatus({
-              state: "error",
-              label: "连接失败：" + String((err && err.message) || err || "未知错误"),
-              online: false,
-            });
-          }
-        );
+        res.then(markConnected, function (err) {
+          notifyStatus({
+            state: "error",
+            label: "连接失败：" + String((err && err.message) || err || "未知错误"),
+            online: false,
+          });
+        });
       } else {
-        connected = true;
-        flushPendingOutbox();
+        markConnected();
       }
     } catch (err) {
       notifyStatus({

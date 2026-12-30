@@ -1466,12 +1466,14 @@ body.loa-phone .loa-reply-send.is-icon:disabled .loa-reply-send-ic {
 /* iPhone keyboard-open tucked composer: 1 line under the iOS bar + floating expand/send buttons */
 .loa-tuck-line { display: none; }
 .loa-tuck-toggle[hidden] { display: none !important; }
-body.loa-phone { --loa-tuck-fg: #fff; --loa-tuck-ph: rgb(255 255 255 / 58%); --loa-tuck-caret: #5da6ff; --loa-tuck-bg: var(--loa-r-lift); --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 28%); }
-body.vscode-light.loa-phone, :root[data-theme="light"] body.loa-phone { --loa-tuck-fg: #000; --loa-tuck-ph: rgb(0 0 0 / 48%); --loa-tuck-caret: #0a66ff; --loa-tuck-bg: var(--loa-r-panel); --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 14%); }
+body.loa-phone { --loa-tuck-fg: #fff; --loa-tuck-ph: rgb(255 255 255 / 58%); --loa-tuck-caret: #5da6ff; --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 28%); }
+body.vscode-light.loa-phone, :root[data-theme="light"] body.loa-phone { --loa-tuck-fg: #000; --loa-tuck-ph: rgb(0 0 0 / 48%); --loa-tuck-caret: #0a66ff; --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 14%); }
 body.loa-phone .loa-tuck-toggle { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(100% + 6px); z-index: 6; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px; background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-body.loa-phone .loa-tuck-toggle-ic { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--loa-tuck-bg); color: var(--loa-r-ink); border: 1px solid color-mix(in srgb, var(--loa-r-ink) 12%, transparent); box-shadow: var(--loa-tuck-sh); }
+body.loa-phone .loa-tuck-toggle-ic { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--loa-r-ink); }
+body.loa-phone .loa-tuck-toggle-ic, body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-send.is-icon .loa-reply-send-ic { background: color-mix(in srgb, var(--loa-glass-tint, var(--loa-r-panel)) 38%, transparent); -webkit-backdrop-filter: blur(9px) saturate(1.8); backdrop-filter: blur(9px) saturate(1.8); border: 1px solid color-mix(in srgb, var(--loa-r-ink) 20%, transparent); box-shadow: var(--loa-tuck-sh), inset 0 1px 0 rgb(255 255 255 / 16%); }
+body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-send.is-icon { --loa-glass-tint: var(--c, var(--loa-r-accent)); }
 body.loa-phone .loa-tuck-toggle[aria-expanded="true"] .loa-tuck-toggle-ic svg { transform: rotate(180deg); }
-body.loa-phone #loa-conv-overlay:has(.loa-tuck-toggle:not([hidden])) .loa-conv-scroll { padding-bottom: 60px; }
+body.loa-phone #loa-conv-overlay:has(.loa-tuck-toggle:not([hidden])) .loa-conv-scroll { padding-bottom: 8px; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked { height: calc(var(--vv-height, 100dvh) + var(--loa-kbd-bar, 69px)); box-shadow: 0 50vh 0 0 var(--loa-r-panel); /* plain ground behind the translucent keyboard */ }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-conv-jump-bottom { bottom: 58px; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-dock { height: var(--loa-kbd-bar, 69px); background: transparent; border-radius: 0; }
@@ -1484,9 +1486,8 @@ body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-textarea { position: 
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-bar { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(var(--loa-kbd-bar, 69px) + 6px); flex-direction: row; align-items: center; gap: 4px; z-index: 6; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-tuck-toggle { position: static; }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-send.is-icon { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
-body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-reply-send.is-icon .loa-reply-send-ic { box-shadow: var(--loa-tuck-sh); }
 body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-tuck-line { display: flex; align-items: center; justify-content: flex-start; position: absolute; left: calc(122px + env(safe-area-inset-left, 0px)); right: calc(66px + env(safe-area-inset-right, 0px)); top: 13px; bottom: 13px; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; font-size: 22px; font-weight: 600; line-height: 30px; color: var(--loa-tuck-fg); white-space: pre; letter-spacing: -0.01em; }
-body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-tuck-line.is-empty { justify-content: center; font-weight: 500; color: var(--loa-tuck-ph); }
+body.loa-phone #loa-conv-overlay.loa-kbd-tucked .loa-tuck-line.is-empty { font-weight: 500; color: var(--loa-tuck-ph); }
 .loa-tuck-track { display: inline-flex; align-items: center; white-space: pre; flex: none; }
 .loa-tuck-caret { display: inline-block; width: 2.5px; height: 28px; border-radius: 1px; background: var(--loa-tuck-caret); flex: none; animation: loa-tuck-blink 1.05s steps(1, end) infinite; }
 @keyframes loa-tuck-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0.15; } }

@@ -7584,7 +7584,7 @@
     if (!val) {
       lineEl.classList.add("is-empty");
       bEl.textContent = "";
-      aEl.textContent = ta.placeholder || "回复…";
+      aEl.textContent = "回复…";
       track.style.transform = "";
       return;
     }

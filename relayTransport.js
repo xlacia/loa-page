@@ -1204,7 +1204,7 @@
         '<div class="loa-gate-card">' +
           '<div class="loa-gate-eyebrow">身份验证</div>' +
           '<h1 class="loa-gate-title">使用面容 ID 解锁</h1>' +
-          '<p class="loa-gate-desc">' + esc(reasonText || "为保护对话隐私，离开超过 5 分钟会自动锁定。请验证面容 ID 后继续。") + '</p>' +
+          '<p class="loa-gate-desc">' + esc(reasonText || "为保护对话隐私，超过一天没有验证会自动锁定。请验证面容 ID 后继续。") + '</p>' +
           '<div class="loa-gate-error" data-gate-error hidden></div>' +
           '<div class="loa-gate-actions">' +
             '<button type="button" class="loa-gate-btn is-primary" id="loa-btn-unlock">使用面容 ID 解锁</button>' +
@@ -3093,7 +3093,7 @@
           return;
         }
         if (ev.code === 4401) {
-          renderLockGate("离开或闲置超过 5 分钟，会话已自动锁定。请使用面容 ID 重新解锁。", { auto: true });
+          renderLockGate("超过一天没有验证，会话已自动锁定。请使用面容 ID 重新解锁。", { auto: true });
           return;
         }
         if (latestSnapshot) {
@@ -4721,7 +4721,7 @@
       // Step 1: Check 5-minute away lock FIRST — never extend an expired lock!
       if (!locked && awaySinceMs !== null && Date.now() - awaySinceMs >= idleLockMs) {
         clearRecoveryProbeTimer();
-        renderLockGate("离开页面超过 5 分钟，已自动锁定。请使用面容 ID 解锁。", { auto: true });
+        renderLockGate("超过一天没有验证，请使用面容 ID 解锁。", { auto: true });
         return;
       }
       if (locked && activeGateMode === "locked") {
@@ -5215,7 +5215,7 @@
         preloadedLoginOptions = st.login_options || null;
         renderLockGate(
           st.locked
-            ? "离开超过 5 分钟，会话已自动锁定。请使用面容 ID 解锁。"
+            ? "超过一天没有验证，会话已自动锁定。请使用面容 ID 解锁。"
             : "请使用面容 ID 验证身份后继续。",
           { auto: true }
         );
@@ -5409,7 +5409,7 @@
       },
       triggerLockCheck: function () {
         if (awaySinceMs !== null && Date.now() - awaySinceMs >= idleLockMs) {
-          renderLockGate("离开页面超过 5 分钟，已自动锁定。请使用面容 ID 解锁。", { auto: true });
+          renderLockGate("超过一天没有验证，请使用面容 ID 解锁。", { auto: true });
         }
       },
     };

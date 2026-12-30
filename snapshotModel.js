@@ -118,8 +118,6 @@
       scoreRoundSel: {},
       scoreRtExpanded: [],
       openMore: {},
-      seenConvs: {},
-      seenTasks: {},
       uiStyle: null,
       theme: null,
       manualSurface: null,
@@ -173,8 +171,6 @@
       base.scoreRtExpanded = raw.scoreRtExpanded.filter(function (x) { return typeof x === "string" && x; });
     }
     if (raw.openMore && typeof raw.openMore === "object") base.openMore = Object.assign({}, raw.openMore);
-    if (raw.seenConvs && typeof raw.seenConvs === "object") base.seenConvs = Object.assign({}, raw.seenConvs);
-    if (raw.seenTasks && typeof raw.seenTasks === "object") base.seenTasks = Object.assign({}, raw.seenTasks);
     if (raw.uiStyle === "score" || raw.uiStyle === "merged") base.uiStyle = raw.uiStyle;
     if (raw.theme === "dark" || raw.theme === "light") base.theme = raw.theme;
     if (raw.manualSurface === "sidebar" || raw.manualSurface === "monitor") base.manualSurface = raw.manualSurface;
@@ -513,24 +509,6 @@
       var cardCfg = cards[cfi];
       if (cardCfg && Object.prototype.hasOwnProperty.call(vs.cardCollapsed, cardCfg.id)) {
         cardCfg.collapsed = Boolean(vs.cardCollapsed[cardCfg.id]);
-      }
-    }
-
-    for (var csi = 0; csi < convs.length; csi++) {
-      var cItem = convs[csi];
-      if (cItem && Object.prototype.hasOwnProperty.call(vs.seenConvs, cItem.id)) {
-        var seenAt = Number(vs.seenConvs[cItem.id]) || 0;
-        var evAt = Number(cItem.lastEventAt) || 0;
-        if (seenAt >= evAt) {
-          cItem.unread = false;
-        }
-      }
-    }
-
-    for (var tsi = 0; tsi < tasks.length; tsi++) {
-      var tItem = tasks[tsi];
-      if (tItem && vs.seenTasks[tItem.id]) {
-        tItem.unread = false;
       }
     }
 
@@ -1558,19 +1536,6 @@
     // 3. Details that may need PC (serve from cached page / snapshot; never endless loading)
     if (t === "fetchDetail" || t === "detail") {
       var smNow = typeof getScoreModel === "function" ? getScoreModel() : null;
-      if (msg.markRead) {
-        if (msg.sessionKey) {
-          var convRec =
-            smNow && Array.isArray(smNow.convs)
-              ? smNow.convs.find(function (c) { return c && c.id === msg.sessionKey; })
-              : null;
-          vs.seenConvs[msg.sessionKey] = (convRec && convRec.lastEventAt) || (smNow && smNow.now) || Math.floor(Date.now() / 1000);
-          viewStateStore.save();
-        } else if (msg.taskId) {
-          vs.seenTasks[msg.taskId] = true;
-          viewStateStore.save();
-        }
-      }
       var emitResolved = function (cachedPage) {
         var detailMsg = resolveDetailFromSnapshot(msg, smNow, cachedPage || null);
         if (emit) emit(detailMsg);

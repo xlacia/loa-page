@@ -1277,15 +1277,28 @@ svg text {
 }
 
 /* An unread reply breathes in soft gold until it is opened. */
-.sr.unread,
-.gut.unread {
+.sr.unread {
   background: color-mix(in srgb, var(--gold) 10%, transparent);
+  border-radius: 8px;
   animation: unread-glow 2.4s ease-in-out infinite;
 }
 
-.sr.unread,
-.gut.unread {
+/* Monitor: the whole row with its timeline. Only opacity moves, so the curves are not repainted. */
+.lane.unread::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: 8px;
+  background: color-mix(in srgb, var(--gold) 26%, transparent);
+  opacity: 0.38;
+  pointer-events: none;
+  animation: unread-lane 2.4s ease-in-out infinite;
+}
+
+@keyframes unread-lane {
+  50% {
+    opacity: 1;
+  }
 }
 
 @keyframes unread-glow {

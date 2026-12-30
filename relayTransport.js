@@ -504,6 +504,7 @@
     var pendingOpenSendTiming = null;
     var lastOpenTiming = null;
     var activeWatchedSessionKey = null;
+    var pendingReadReports = new Map();
     var incomingQueue = [];
     var incomingDraining = false;
     var peerPersistScheduled = false;
@@ -2561,6 +2562,23 @@
       });
       if (liveSynced) {
         flushPendingOpenSendTiming("live");
+        void flushReadReports();
+      }
+    }
+
+    /** Deliver the page's read reports to the PC; what is read before the connection is live waits here. */
+    async function flushReadReports() {
+      while (pendingReadReports.size && isLiveSyncedNow()) {
+        var key = pendingReadReports.keys().next().value;
+        var report = pendingReadReports.get(key);
+        pendingReadReports.delete(key);
+        try {
+          var envs = await peer.seal("read_report", report);
+          schedulePersistPeerState();
+          for (var i = 0; i < envs.length; i++) {
+            sendWsJson({ type: "envelope", envelope: envs[i] });
+          }
+        } catch (_e) {}
       }
     }
 
@@ -5256,6 +5274,15 @@
           var nextWatch = typeof msg.session_key === "string" && msg.session_key ? msg.session_key : null;
           activeWatchedSessionKey = nextWatch;
           void sendWatchSessionToRelay(nextWatch);
+          return;
+        }
+        if (msg.type === "markRead") {
+          pendingReadReports.set(msg.session_key || msg.task_id, {
+            session_key: msg.session_key,
+            seen_at: msg.seen_at,
+            task_id: msg.task_id,
+          });
+          void flushReadReports();
           return;
         }
         if (msg.type === "remote.readConversation" && msg.request) {

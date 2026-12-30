@@ -2350,7 +2350,7 @@
             )
           : "";
       return (
-        '<div class="gut' + (isConvUnread(c) ? " unread" : "") + '" role="button" tabindex="0" ' + (isLive ? "" : 'draggable="true" ') + 'data-conv="' + escapeHtml(c.id) +
+        '<div class="gut" role="button" tabindex="0" ' + (isLive ? "" : 'draggable="true" ') + 'data-conv="' + escapeHtml(c.id) +
         '" data-item="conv:' + escapeHtml(c.id) + '" data-act="conv" data-id="' + escapeHtml(c.id) +
         '" data-cli="' + c.cli + '" title="' + escapeHtml(c.title) + '">' +
         renderLogo(c.cli, 20) +
@@ -2620,7 +2620,8 @@
           }
           var rowHitAttr = r.kind === "main" || r.kind === "cmd" || r.kind === "rt" ? ' data-row-hit="1"' : "";
           cardsHtml +=
-            '<div class="lane k-' + r.kind + (r.low ? " low" : "") + (r.lv ? " lv" : "") + '"' + rowHitAttr + ' ' +
+            '<div class="lane k-' + r.kind + (r.low ? " low" : "") + (r.lv ? " lv" : "") +
+            (r.kind === "main" && isConvUnread(r.c) ? " unread" : "") + '"' + rowHitAttr + ' ' +
             (r.c ? 'data-cli="' + r.c.cli + '"' : "") + ' data-row="' + idx + '" style="height:' + r.h + 'px">' +
             renderMonitorGutter(r, prepared, T, st, width) + "</div>";
 

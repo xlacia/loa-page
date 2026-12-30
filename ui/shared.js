@@ -3345,6 +3345,32 @@
     }
   }
 
+  function findScoreConv(sessionKey) {
+    var convs = (ui.rawPayload && ui.rawPayload.score && ui.rawPayload.score.convs) || [];
+    return convs.find(function (c) { return c && c.id === sessionKey; }) || null;
+  }
+
+  /**
+   * The one rule for "read", in PC windows and on the phone: the text is on screen. The page clears its mark
+   * at once and reports it; the PC decides (readMarks.ts) and its next state settles the mark everywhere.
+   */
+  function markRead(item) {
+    if (!item) return;
+    var conv = item.itemKind === "conversation" ? findScoreConv(item.sessionKey) : null;
+    if (conv && !conv.unread) return;
+    var seenAt = conv ? conv.lastEventAt || 0 : 0;
+    markScoreItemSeen(item);
+    if (conv) post({ type: "markRead", session_key: conv.id, seen_at: seenAt });
+    else if (item.itemKind === "task" && item.taskId) post({ type: "markRead", task_id: item.taskId });
+  }
+
+  function markOpenConversationRead() {
+    var view = remoteState.activeView;
+    if (view && view.kind === "conversation" && !document.hidden) {
+      markRead({ itemKind: "conversation", sessionKey: view.sessionKey });
+    }
+  }
+
   // ---- Transient input feedback. No animation loop or per-row listeners. ----
   var PEEK_SELECTOR = ".loa-peek, .detail.d2";
   var CLICK_MS = 320;
@@ -3531,23 +3557,20 @@
         }
       }
       if (item.itemKind === "conversation" && item.sessionKey) {
-        markScoreItemSeen(item);
+        markRead(item);
         post({
           type: "fetchDetail",
           itemKind: "conversation",
           itemId: resolvedId,
           sessionKey: item.sessionKey,
-          markRead: true,
         });
       } else if (item.itemKind === "task" && item.taskId) {
-        var markRead = Boolean(item.isUnread || item.isFinished);
-        if (markRead) markScoreItemSeen(item);
+        if (item.isUnread || item.isFinished) markRead(item);
         post({
           type: "fetchDetail",
           itemKind: "task",
           itemId: resolvedId,
           taskId: item.taskId,
-          markRead: markRead,
         });
       } else if (item.itemKind === "roundtable" && item.roundtableId) {
         post({
@@ -5047,17 +5070,8 @@
       case "readc": {
         var rcId = ds.sessionKey || ds.id || el.getAttribute("data-id") || "";
         if (rcId) {
-          var rcItemId = resolveKnownItemId(rcId.indexOf("term:") === 0 ? rcId : "conv:" + rcId);
-          var rcItem = ui.model && ui.model.itemIndex && ui.model.itemIndex[rcItemId];
-          if (rcItem) markScoreItemSeen(rcItem);
+          markRead({ itemKind: "conversation", sessionKey: rcId });
           renderIncremental(false);
-          post({
-            type: "fetchDetail",
-            itemKind: "conversation",
-            itemId: rcItemId,
-            sessionKey: rcId,
-            markRead: true,
-          });
         }
         return;
       }
@@ -5066,17 +5080,8 @@
         var sTaskId = ds.taskId || "";
         var sItemId = sTaskId ? "task:" + sTaskId : resolveKnownItemId(sWorkKey);
         var sItem = ui.model && ui.model.itemIndex && ui.model.itemIndex[sItemId];
-        if (sItem) markScoreItemSeen(sItem);
+        markRead(sItem || (sTaskId ? { itemKind: "task", itemId: sItemId, taskId: sTaskId } : null));
         renderIncremental(false);
-        if (sTaskId) {
-          post({
-            type: "fetchDetail",
-            itemKind: "task",
-            itemId: sItemId,
-            taskId: sTaskId,
-            markRead: true,
-          });
-        }
         return;
       }
       case "openConversation":
@@ -5132,6 +5137,9 @@
       }
       case "submitRemoteReply":
         submitCurrentRemoteReply();
+        return;
+      case "toggleTuckComposer":
+        toggleTuckComposer();
         return;
       case "cancelRemoteReply": {
         var canRid = ds.replyId || "";
@@ -6956,6 +6964,9 @@
       menuEl.hidden = true;
       menuEl.innerHTML = "";
     }
+    if (isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden) {
+      syncPhoneComposerHeight();
+    }
   }
 
   function renderSlashMenuDom() {
@@ -7011,6 +7022,9 @@
       .join("");
     menuEl.innerHTML = html;
     menuEl.hidden = false;
+    if (isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden) {
+      syncPhoneComposerHeight();
+    }
     var activeBtn = menuEl.querySelector(".loa-slash-item.is-active");
     if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
       try {
@@ -7506,7 +7520,8 @@
 
   var phoneComposerExpanded = false;
   var phoneComposerCollapseTimer = null;
-  var maxInnerHeightByOrient = {};
+  var maxHeightByWidth = {};
+  var phoneTuck = { kbdOpen: false, expanded: false, active: false, needsUser: false, maxChars: null };
 
   function clearPhoneComposerCollapseTimer() {
     if (phoneComposerCollapseTimer !== null) {
@@ -7523,6 +7538,10 @@
       return "";
     }
     return maxChars ? len + " / " + maxChars : len > 0 ? len + " 字" : "";
+  }
+
+  function renderPhoneTuckToggleHtml() {
+    return '<button type="button" class="loa-tuck-toggle" data-act="toggleTuckComposer" aria-label="展开输入框" aria-expanded="false" title="展开输入框" hidden><span class="loa-tuck-toggle-ic" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg></span></button>';
   }
 
   function renderPhoneSendButtonHtml(sendDisabled, sendLabel) {
@@ -7542,13 +7561,63 @@
     );
   }
 
+  function canTuckPhoneComposer(taOpt) {
+    if (!isTouchPhoneMode() || !phoneTuck.kbdOpen || !/iPhone|iPod/i.test((navigator && navigator.userAgent) || "")) return false;
+    if (!convOverlayEl || convOverlayEl.hidden || !remoteState.activeView || remoteState.slashMenu.open) return false;
+    var ta = taOpt || convOverlayEl.querySelector(".loa-reply-textarea");
+    if (!ta || document.activeElement !== ta || phoneTuck.needsUser || remoteState.validationError) return false;
+    return !(phoneTuck.maxChars && ta.value.length > phoneTuck.maxChars);
+  }
+
+  function renderPhoneTuckLine(ta) {
+    if (!convOverlayEl || !ta) return;
+    var bar = convOverlayEl.querySelector(".loa-reply-bar");
+    var val = String(ta.value || "");
+    if (bar) bar.classList.toggle("is-has-text", val.trim().length > 0);
+    if (!phoneTuck.active) return;
+    var lineEl = convOverlayEl.querySelector(".loa-tuck-line");
+    var track = lineEl && lineEl.firstElementChild;
+    if (!track || track.children.length < 3) return;
+    var bEl = track.children[0], cEl = track.children[1], aEl = track.children[2];
+    if (!val) {
+      lineEl.classList.add("is-empty");
+      bEl.textContent = "";
+      aEl.textContent = ta.placeholder || "回复…";
+      track.style.transform = "";
+      return;
+    }
+    lineEl.classList.remove("is-empty");
+    var pos = ta.selectionDirection === "backward" ? ta.selectionStart : ta.selectionEnd;
+    pos = typeof pos === "number" && Number.isFinite(pos) ? Math.max(0, Math.min(val.length, pos)) : val.length;
+    var clean = function (s) { return s.replace(/\r\n|\r|\n/g, "↵").replace(/\t/g, " "); };
+    var beforeStr = clean(val.slice(Math.max(0, pos - 48), pos));
+    var afterStr = clean(val.slice(pos, Math.min(val.length, pos + 48)));
+    if (bEl.textContent !== beforeStr) bEl.textContent = beforeStr;
+    if (aEl.textContent !== afterStr) aEl.textContent = afterStr;
+    var boxW = lineEl.clientWidth, trackW = track.scrollWidth;
+    if (boxW <= 0) return;
+    if (trackW <= boxW) {
+      track.style.transform = "translateX(" + Math.round((boxW - trackW) / 2) + "px)";
+      return;
+    }
+    var targetX = afterStr.length === 0 ? boxW - 6 - (cEl.offsetWidth || 2) : Math.round(boxW * 0.62);
+    track.style.transform = "translateX(" + Math.round(Math.max(boxW - trackW - 4, Math.min(4, targetX - cEl.offsetLeft))) + "px)";
+  }
+
+  function toggleTuckComposer() {
+    var ta = convOverlayEl && !convOverlayEl.hidden && convOverlayEl.querySelector(".loa-reply-textarea");
+    if (!canTuckPhoneComposer(ta)) return;
+    phoneTuck.expanded = !phoneTuck.expanded;
+    syncPhoneComposerHeight(ta);
+  }
+
   function getVisibleViewportHeight() {
     var vv = window.visualViewport;
     var h =
       vv && vv.height > 0
         ? vv.height
         : window.innerHeight || document.documentElement.clientHeight || 600;
-    if (convOverlayEl && !convOverlayEl.hidden && convOverlayEl.clientHeight > 0) {
+    if (convOverlayEl && !convOverlayEl.hidden && convOverlayEl.clientHeight > 0 && !phoneTuck.active) {
       h = Math.min(h, convOverlayEl.clientHeight);
     }
     return Math.max(160, Math.round(h));
@@ -7577,12 +7646,31 @@
     el._loaLastScrollTop = el.scrollTop;
   }
 
-  function syncPhoneComposerHeight(taOpt) {
+  function syncPhoneComposerHeight(taOpt, anchorOpt) {
     if (!isTouchPhoneMode() || !convOverlayEl || convOverlayEl.hidden) return;
     var ta = taOpt || convOverlayEl.querySelector(".loa-reply-textarea");
     var dock = convOverlayEl.querySelector(".loa-reply-dock");
     var box = convOverlayEl.querySelector(".loa-reply-box");
     if (!ta || !dock || !box) return;
+
+    var anchor = anchorOpt || captureTranscriptAnchor();
+    var canTuck = canTuckPhoneComposer(ta);
+    phoneTuck.active = Boolean(canTuck && !phoneTuck.expanded);
+    convOverlayEl.classList.toggle("loa-kbd-tucked", phoneTuck.active);
+    var toggleBtn = dock.querySelector(".loa-tuck-toggle");
+    if (toggleBtn) {
+      toggleBtn.hidden = !canTuck;
+      toggleBtn.setAttribute("aria-expanded", phoneTuck.active ? "false" : "true");
+      toggleBtn.setAttribute("aria-label", phoneTuck.active ? "展开输入框" : "收起到输入栏");
+      toggleBtn.title = phoneTuck.active ? "展开输入框" : "收起到输入栏";
+    }
+    if (phoneTuck.active) {
+      ta.style.height = ta.style.maxHeight = ta.style.overflowY = "";
+      renderPhoneTuckLine(ta);
+      restoreTranscriptAnchor(anchor);
+      return;
+    }
+    renderPhoneTuckLine(ta);
 
     var oneLineH = 40;
     var visibleH = getVisibleViewportHeight();
@@ -7591,7 +7679,6 @@
     var maxTaH = Math.max(oneLineH, Math.floor(visibleH * 0.5) - Math.round(boxPadV));
     ta.style.maxHeight = maxTaH + "px";
 
-    var anchor = captureTranscriptAnchor();
     var isFocused = document.activeElement === ta;
     var expanded = Boolean(isFocused || phoneComposerExpanded);
 
@@ -7843,6 +7930,17 @@
       ? '<span class="loa-reply-hint is-err">' + esc(remoteState.validationError) + "</span>"
       : '<span class="loa-reply-hint">Enter 发送 · Shift+Enter 换行</span>';
 
+    var sendingOnly = Boolean(evalRes && evalRes.blockedByInFlight && rcptSummary && rcptSummary.bucket === "sending");
+    phoneTuck.needsUser = Boolean(
+      (rcptSummary && (rcptSummary.bucket === "unconfirmed" || rcptSummary.bucket === "unsent" || rcptSummary.canCancel)) ||
+      stagedHtml ||
+      (!isTaskRound && evCtx && evCtx.live && evCtx.live.input_state === "approval") ||
+      (!isTaskRound && convForWarn && (convForWarn.error || convForWarn.rewoundNotice || (remoteState.online && remoteState.stale))) ||
+      remoteState.validationError ||
+      (!evalRes.canSend && !sendingOnly)
+    );
+    phoneTuck.maxChars = maxChars || null;
+
     var topStripHtml = receiptHtml + phoneWarnHtml + holdNoticeHtml + stagedHtml + validationErrHtml;
 
     var existingTa = dock.querySelector(".loa-reply-textarea");
@@ -7891,10 +7989,10 @@
             ">" +
             esc(liveCountText) +
             "</span>" +
+            renderPhoneTuckToggleHtml() +
             renderPhoneSendButtonHtml(sendDisabled, sendLabel);
         }
-        restoreTranscriptAnchor(topAnchor);
-        syncPhoneComposerHeight(existingTa);
+        syncPhoneComposerHeight(existingTa, topAnchor);
       } else {
         existingBar.innerHTML =
           keyHint +
@@ -7922,6 +8020,7 @@
         ">" +
         esc(countText) +
         "</span>" +
+        renderPhoneTuckToggleHtml() +
         renderPhoneSendButtonHtml(sendDisabled, sendLabel)
       : keyHint +
         (countText ? '<span class="loa-reply-count">' + esc(countText) + "</span>" : "") +
@@ -7952,6 +8051,9 @@
             barInnerHtml +
           "</div>" +
         "</div>" +
+        (isPhone
+          ? '<div class="loa-tuck-line" aria-hidden="true"><span class="loa-tuck-track"><span class="loa-tuck-before"></span><span class="loa-tuck-caret"></span><span class="loa-tuck-after"></span></span></div>'
+          : "") +
       "</div>";
 
     var nextTa = dock.querySelector(".loa-reply-textarea");
@@ -8011,6 +8113,24 @@
       }
 
       installOverlayTouchGuard(convOverlayEl, { allowEdgeSwipeBack: true });
+      var keepFocusTap = null;
+      var keepSel = ".loa-tuck-toggle, .loa-reply-send.is-icon";
+      convOverlayEl.addEventListener("mousedown", function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest(keepSel)) ev.preventDefault();
+      }, true);
+      convOverlayEl.addEventListener("touchstart", function (ev) {
+        var btn = ev.touches && ev.touches.length === 1 && ev.target && ev.target.closest && ev.target.closest(keepSel);
+        keepFocusTap = btn && !btn.disabled ? { el: btn, x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+      }, { capture: true, passive: true });
+      convOverlayEl.addEventListener("touchend", function (ev) {
+        var tap = keepFocusTap;
+        keepFocusTap = null;
+        var ct = tap && !tap.el.disabled && ev.changedTouches && ev.changedTouches[0];
+        if (!ct || Math.hypot(ct.clientX - tap.x, ct.clientY - tap.y) > 16) return;
+        if (ev.cancelable) ev.preventDefault();
+        if (tap.el.getAttribute("data-act") === "toggleTuckComposer") toggleTuckComposer();
+        else submitCurrentRemoteReply();
+      }, { capture: true, passive: false });
     }
   }
 
@@ -8103,6 +8223,7 @@
     mountRemoteOverlayShell();
     convOverlayEl.hidden = false;
     syncDocumentScrollLock();
+    markOpenConversationRead();
 
     var conv = ensureConversationState(sessionKey);
     var preloadedDiff = null;
@@ -8216,6 +8337,8 @@
     hideSlashMenu();
     clearPhoneComposerCollapseTimer();
     phoneComposerExpanded = false;
+    phoneTuck.expanded = phoneTuck.active = false;
+    if (convOverlayEl) convOverlayEl.classList.remove("loa-kbd-tucked");
     flushPersistedRemoteState();
     var wasConv = remoteState.activeView.kind === "conversation";
     var hadPush = remoteState.pushedHistory;
@@ -8781,16 +8904,18 @@
     updateSlashMenuForTextarea(t);
   });
 
-  document.addEventListener("compositionupdate", function (e) {
-    var t = e.target;
-    if (!t || !t.getAttribute || t.getAttribute("data-remote-draft") !== "1") return;
-    if (isTouchPhoneMode()) syncPhoneComposerHeight(t);
+  ["compositionstart", "compositionupdate", "compositionend"].forEach(function (evName) {
+    document.addEventListener(evName, function (e) {
+      var t = e.target;
+      if (!t || !t.getAttribute || t.getAttribute("data-remote-draft") !== "1" || !isTouchPhoneMode()) return;
+      if (evName === "compositionstart") renderPhoneTuckLine(t);
+      else syncPhoneComposerHeight(t);
+    });
   });
 
-  document.addEventListener("compositionend", function (e) {
-    var t = e.target;
-    if (!t || !t.getAttribute || t.getAttribute("data-remote-draft") !== "1") return;
-    if (isTouchPhoneMode()) syncPhoneComposerHeight(t);
+  document.addEventListener("selectionchange", function () {
+    var active = phoneTuck.active && document.activeElement;
+    if (active && active.getAttribute && active.getAttribute("data-remote-draft") === "1") renderPhoneTuckLine(active);
   });
 
   document.addEventListener("paste", function (e) {
@@ -8814,6 +8939,7 @@
     if (!isTouchPhoneMode()) return;
     clearPhoneComposerCollapseTimer();
     phoneComposerExpanded = true;
+    phoneTuck.expanded = false;
     syncPhoneComposerHeight(t);
   });
 
@@ -8822,11 +8948,13 @@
     if (t && t.getAttribute && t.getAttribute("data-remote-draft") === "1") {
       flushPersistedRemoteState();
       if (isTouchPhoneMode()) {
+        if (phoneTuck.active) syncPhoneComposerHeight(t);
         clearPhoneComposerCollapseTimer();
         phoneComposerCollapseTimer = setTimeout(function () {
           phoneComposerCollapseTimer = null;
           if (document.activeElement !== t) {
             phoneComposerExpanded = false;
+            phoneTuck.expanded = false;
             syncPhoneComposerHeight(t);
           }
         }, 200);
@@ -8921,28 +9049,30 @@
     if (!vv) return;
     var nextH = Math.max(120, Math.round(vv.height));
     var nextTop = Math.max(0, Math.round(vv.offsetTop));
-    var orientKey = (window.innerWidth || 0) >= (window.innerHeight || 0) ? "L" : "P";
+    var curW = Math.round(vv.width || window.innerWidth || document.documentElement.clientWidth || 0);
     var curInnerH = Math.round(window.innerHeight || document.documentElement.clientHeight || nextH);
-    if (!maxInnerHeightByOrient[orientKey] || curInnerH > maxInnerHeightByOrient[orientKey]) {
-      maxInnerHeightByOrient[orientKey] = curInnerH;
-    }
-    var isKbdOpen = isTouchPhoneMode() && maxInnerHeightByOrient[orientKey] - nextH >= 100;
-    if (document.documentElement) {
-      document.documentElement.classList.toggle("loa-kbd-open", isKbdOpen);
-    }
-    if (document.body) {
-      document.body.classList.toggle("loa-kbd-open", isKbdOpen);
-    }
-    var changed = nextH !== lastVvHeight || nextTop !== lastVvOffsetTop;
-    if (changed) {
+    var wKey = String(curW);
+    maxHeightByWidth[wKey] = Math.max(maxHeightByWidth[wKey] || 0, curInnerH, nextH);
+    var sw = Math.round((window.screen && window.screen.width) || 0);
+    var sh = Math.round((window.screen && window.screen.height) || 0);
+    var sMin = Math.min(sw, sh), sMax = Math.max(sw, sh);
+    var screenRefH = sw && sh ? (Math.abs(curW - sMin) <= 24 ? sMax : Math.abs(curW - sMax) <= 24 ? sMin : 0) : 0;
+    var isKbdOpen = isTouchPhoneMode() && (
+      maxHeightByWidth[wKey] - nextH >= 100 ||
+      (screenRefH > 0 && screenRefH - nextH >= Math.max(150, Math.round(screenRefH * 0.3)))
+    );
+    if (isKbdOpen !== phoneTuck.kbdOpen) phoneTuck.expanded = false;
+    phoneTuck.kbdOpen = isKbdOpen;
+    var vvAnchor = isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden ? captureTranscriptAnchor() : null;
+    if (document.documentElement) document.documentElement.classList.toggle("loa-kbd-open", isKbdOpen);
+    if (document.body) document.body.classList.toggle("loa-kbd-open", isKbdOpen);
+    if (nextH !== lastVvHeight || nextTop !== lastVvOffsetTop) {
       lastVvHeight = nextH;
       lastVvOffsetTop = nextTop;
       document.documentElement.style.setProperty("--vv-height", nextH + "px");
       document.documentElement.style.setProperty("--vv-offset-top", nextTop + "px");
     }
-    if (isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden) {
-      syncPhoneComposerHeight();
-    }
+    if (isTouchPhoneMode() && convOverlayEl && !convOverlayEl.hidden) syncPhoneComposerHeight(null, vvAnchor);
   }
 
   function scheduleSyncVisualViewport() {
@@ -9226,6 +9356,7 @@
         ui.rawPayload = msg.payload;
         applyPendingFoldsToPayload(ui.rawPayload);
         ui.deferredBackgroundRender = true;
+        markOpenConversationRead();
         return;
       }
       if (msg.uiStyle === "score" || msg.uiStyle === "merged" || msg.uiStyle === "tiles") {
@@ -9243,6 +9374,7 @@
       }
       ui.rawPayload = msg.payload;
       applyPendingFoldsToPayload(ui.rawPayload);
+      markOpenConversationRead();
       renderIncremental(false);
     } else if (
       msg.type === "setStyle" &&

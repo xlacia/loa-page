@@ -8211,7 +8211,9 @@
 
       installOverlayTouchGuard(convOverlayEl, { allowEdgeSwipeBack: true });
       var keepFocusTap = null;
-      var keepSel = ".loa-tuck-toggle, .loa-reply-send.is-icon, .loa-read-pencil";
+      // The pencil is left to the native click: when the keyboard's own key closed it, iOS also took the focus from
+      // the whole page, and only a native tap gives it back. A scripted focus alone would open no keyboard.
+      var keepSel = ".loa-tuck-toggle, .loa-reply-send.is-icon";
       convOverlayEl.addEventListener("mousedown", function (ev) {
         if (ev.target && ev.target.closest && ev.target.closest(keepSel)) ev.preventDefault();
       }, true);
@@ -8228,15 +8230,14 @@
         if (!ct || Math.hypot(ct.clientX - tap.x, ct.clientY - tap.y) > 16) return;
         if (tap.el.classList.contains("loa-reply-textarea")) {
           // A native tap makes iOS centre the field and push the page up; a scripted focus with preventScroll does not.
-          if (Date.now() - tap.t > 450 || !ev.cancelable) return;
+          if (Date.now() - tap.t > 450 || !ev.cancelable || !document.hasFocus()) return;
           ev.preventDefault();
           openPhoneComposeFromReading(tap.el);
           return;
         }
         if (ev.cancelable) ev.preventDefault();
         var act = tap.el.getAttribute("data-act");
-        if (act === "openPhoneCompose") openPhoneComposeFromReading();
-        else if (act === "toggleTuckComposer") toggleTuckComposer();
+        if (act === "toggleTuckComposer") toggleTuckComposer();
         else submitCurrentRemoteReply();
       }, { capture: true, passive: false });
     }

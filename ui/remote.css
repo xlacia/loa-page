@@ -1469,19 +1469,19 @@ body.loa-phone .loa-reply-send.is-icon:disabled .loa-reply-send-ic {
 body.loa-phone { --loa-tuck-fg: #fff; --loa-tuck-ph: rgb(255 255 255 / 58%); --loa-tuck-caret: #5da6ff; --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 28%); }
 body.vscode-light.loa-phone, :root[data-theme="light"] body.loa-phone { --loa-tuck-fg: #000; --loa-tuck-ph: rgb(0 0 0 / 48%); --loa-tuck-caret: #0a66ff; --loa-tuck-sh: 0 2px 10px rgb(0 0 0 / 14%); }
 body.loa-phone .loa-read-pencil-ic, body.loa-phone .loa-read-pill, body.loa-phone .loa-tuck-toggle-ic,
-body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-send.is-icon .loa-reply-send-ic { background: color-mix(in srgb, var(--loa-glass-tint, var(--loa-r-panel)) 38%, transparent); -webkit-backdrop-filter: blur(9px) saturate(1.8); backdrop-filter: blur(9px) saturate(1.8); border: 1px solid color-mix(in srgb, var(--loa-r-ink) 20%, transparent); box-shadow: var(--loa-tuck-sh), inset 0 1px 0 rgb(255 255 255 / 16%); }
+body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-send.is-icon .loa-reply-send-ic { /* clear glass: the text below stays readable */ background: color-mix(in srgb, var(--loa-glass-tint, var(--loa-r-panel)) var(--loa-glass-a, 22%), transparent); -webkit-backdrop-filter: blur(0.6px) saturate(1.4); backdrop-filter: blur(0.6px) saturate(1.4); border: 1px solid color-mix(in srgb, var(--loa-r-ink) 32%, transparent); box-shadow: var(--loa-tuck-sh), inset 0 1px 0 rgb(255 255 255 / 16%); }
 body.loa-phone .loa-read-pencil-ic, body.loa-phone .loa-tuck-toggle-ic { position: relative; width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--loa-r-ink); }
 body.loa-phone .loa-read-pencil, body.loa-phone .loa-tuck-toggle { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px; background: transparent; align-items: center; justify-content: center; flex: none; }
 /* 1. Reading state: full-screen conversation + single round glass pencil button */
-body.loa-phone #loa-conv-overlay.loa-c-reading .loa-conv-scroll { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
-body.loa-phone #loa-conv-overlay.loa-c-reading .loa-conv-jump-bottom { right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+body.loa-phone #loa-conv-overlay.loa-c-reading .loa-conv-scroll { padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 12px)); /* text ends just above the home bar */ }
+body.loa-phone #loa-conv-overlay.loa-c-reading .loa-conv-jump-bottom { right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-reply-dock { height: 0; background: transparent; border-radius: 0; }
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-reply-top,
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-slash-menu,
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-reply-bar { display: none !important; }
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-reply-box { padding: 0; gap: 0; height: 0; }
 body.loa-phone #loa-conv-overlay.loa-c-reading .loa-reply-textarea { position: absolute; left: 0; right: 0; bottom: 0; height: 28px !important; min-height: 28px !important; max-height: 28px !important; padding: 2px 0 !important; opacity: 0; pointer-events: none; overflow: hidden !important; }
-body.loa-phone #loa-conv-overlay.loa-c-reading .loa-read-fab { display: inline-flex; align-items: center; gap: 6px; position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 6; }
+body.loa-phone #loa-conv-overlay.loa-c-reading .loa-read-fab { display: inline-flex; align-items: center; gap: 6px; position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(var(--vv-height, 100dvh) / 3 - 22px); /* a third up: within thumb reach */ z-index: 6; }
 body.loa-phone .loa-read-pencil { display: inline-flex; }
 body.loa-phone .loa-read-pencil.has-draft .loa-read-dot { display: block; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 999px; background: var(--c, var(--loa-r-accent)); border: 1.5px solid var(--loa-r-panel); }
 body.loa-phone .loa-read-pill { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1.25; color: var(--loa-r-ink); white-space: nowrap; max-width: min(220px, 64vw); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -1500,7 +1500,7 @@ body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-box { padding: 0; gap: 
 body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-textarea { position: absolute; left: 0; right: 0; bottom: var(--loa-kbd-bar, 69px); height: 28px !important; min-height: 28px !important; max-height: 28px !important; padding: 2px 0 !important; opacity: 0; pointer-events: none; overflow: hidden !important; }
 body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-bar { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(var(--loa-kbd-bar, 69px) + 6px); flex-direction: row; align-items: center; gap: 4px; z-index: 6; }
 body.loa-phone #loa-conv-overlay.loa-c-typing .loa-tuck-toggle { display: inline-flex; position: static; }
-body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-send.is-icon { --loa-glass-tint: var(--c, var(--loa-r-accent)); width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+body.loa-phone #loa-conv-overlay.loa-c-typing .loa-reply-send.is-icon { --loa-glass-tint: var(--c, var(--loa-r-accent)); --loa-glass-a: 34%; width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 body.loa-phone #loa-conv-overlay.loa-c-typing .loa-tuck-line { display: flex; align-items: center; justify-content: flex-start; position: absolute; left: calc(122px + env(safe-area-inset-left, 0px)); right: calc(66px + env(safe-area-inset-right, 0px)); top: 13px; bottom: 13px; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; font-size: 22px; font-weight: 600; line-height: 30px; color: var(--loa-tuck-fg); white-space: pre; letter-spacing: -0.01em; }
 body.loa-phone #loa-conv-overlay.loa-c-typing .loa-tuck-line.is-empty { font-weight: 500; color: var(--loa-tuck-ph); }
 /* 3. Expanded state: full box + glass collapse button above dock */

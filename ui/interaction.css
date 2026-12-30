@@ -1,0 +1,122 @@
+/* Only the title is a drag handle. The chevron and card actions remain click targets. */
+#loa-root [data-sort-card] { cursor: grab; user-select: none; touch-action: none; }
+body.loa-sorting, body.loa-sorting #loa-root * { cursor: grabbing; user-select: none; }
+body.loa-sorting #loa-root [data-sort-card].loa-drag-source {
+  color: var(--vscode-focusBorder, #67b8ff);
+  opacity: 0.7;
+}
+#loa-card-insert {
+  position: fixed;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--vscode-focusBorder, #67b8ff);
+  z-index: 9998;
+  pointer-events: none;
+}
+#loa-card-insert::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: inherit;
+}
+body.loa-sorting #loa-drag-ghost {
+  max-width: calc(100vw - 20px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+/* One indented row per reviewer. Reuse the task colour and estimated-time fill. */
+.loa-rt-count, .loa-rt-status, .loa-eta {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.loa-rt-count { color: var(--soft, var(--muted)); }
+.loa-reviewers { padding: 2px 12px 6px 39px; }
+.loa-reviewer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  padding: 0 8px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.loa-reviewer::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: -17px;
+  width: 12px;
+  height: 29px;
+  border: solid var(--line);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 6px;
+}
+.loa-reviewer > .cut { flex: 1; min-width: 0; }
+.loa-reviewer .logo, .loa-reviewer[data-live="1"] .loa-rt-status { color: var(--c, var(--cli-c)); }
+.loa-reviewer[data-live="0"] { color: var(--soft, var(--muted)); }
+#loa-root :is(.bead, .loa-reviewer):has(> .loa-eta),
+#loa-root .sb-task:has(.loa-eta) {
+  --budget-color: var(--c, var(--cli-c, var(--vscode-focusBorder)));
+  --fill: color-mix(in srgb, var(--budget-color) 26%, transparent);
+  background: linear-gradient(var(--budget-color), var(--budget-color)) bottom left / var(--elapsed-pct, 0%) 2px no-repeat,
+              linear-gradient(to right, var(--fill) var(--elapsed-pct, 0%), transparent 0),
+              color-mix(in srgb, var(--budget-color) 5%, transparent);
+}
+#loa-root .loa-overdue:has(.loa-eta) { --budget-color: var(--late, var(--amber, #d49533)); }
+.loa-overdue .loa-eta { color: var(--budget-color); }
+/* Only real detail panels float. Forms, drafts and the monitor stay inline. */
+body[data-surface="sidebar"] #loa-root :is(.detail.d2, .loa-peek) {
+  position: fixed;
+  z-index: 100;
+  inset: var(--peek-top, auto) 7px var(--peek-bottom, auto);
+  max-height: var(--peek-limit, 55vh);
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+  box-shadow: 0 5px 17px rgb(0 0 0 / 22%);
+}
+body[data-surface="sidebar"] #loa-root .detail.d2 {
+  --tg: 52px;
+  padding: 9px 10px 10px 5px;
+  background: var(--lift);
+  border: 1px solid color-mix(in srgb, var(--c, var(--codex)) 43%, var(--line));
+}
+body[data-surface="sidebar"] .detail.d2 .fine {
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding-left: 9px;
+}
+body[data-surface="sidebar"] .loa-peek > * { flex-shrink: 0; }
+body[data-surface="sidebar"].loa-dragging #loa-root :is(.detail.d2, .loa-peek) {
+  visibility: hidden;
+}
+.loa-ripple {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  border-radius: 6px;
+}
+.loa-ripple > i {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+}

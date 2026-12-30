@@ -1,0 +1,1509 @@
+/* LordOfAgent Remote — Conversation View, Reply Composer, Reconnect Banner & Phone PWA Layout.
+ * Follows the accepted `score` visual language: clean hierarchy by font size and weight,
+ * quiet spacing without heavy divider lines, soft ("淡") CLI accents, zero idle animation.
+ * Works across both `score` and `merged` styles, dark and light themes, desktop and iPhone PWA.
+ */
+
+:root,
+body,
+html.vscode-light,
+body.vscode-light,
+body.vscode-high-contrast,
+body.vscode-high-contrast-light,
+:root[data-theme="light"] {
+  --loa-r-panel: var(--panel, var(--bg, #181c20));
+  --loa-r-lift: var(--lift, var(--surface-2, #20252a));
+  --loa-r-ink: var(--ink, var(--fg, #e6eaed));
+  --loa-r-soft: var(--soft, var(--fg-soft, #a9b3bb));
+  --loa-r-dim: var(--dim, var(--muted, #7f8b95));
+  --loa-r-line: var(--line, #2b3137);
+  --loa-r-accent: var(--codex, var(--accent, #93abe8));
+  --loa-r-ok: var(--agy, var(--green, #74c4a4));
+  --loa-r-warn: var(--gold, var(--amber, #edc55f));
+  --loa-r-late: var(--late, var(--amber, #e59a52));
+  --loa-r-bad: var(--bad, var(--red, #e27f78));
+  --loa-r-mono: var(--vscode-editor-font-family, var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+}
+
+/* ==================== Host Heartbeat / Disconnected & Freshness Banner ==================== */
+
+.loa-host-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  margin: 8px 12px 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--loa-r-warn) 11%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.loa-host-banner.is-bad {
+  background: color-mix(in srgb, var(--loa-r-bad) 13%, var(--loa-r-lift));
+}
+
+.loa-host-banner.is-offline {
+  background: color-mix(in srgb, var(--loa-r-soft) 10%, var(--loa-r-lift));
+}
+
+.loa-host-banner-title {
+  font-weight: 600;
+}
+
+.loa-host-banner-sub {
+  color: var(--loa-r-soft);
+  font-size: 12.5px;
+}
+
+.loa-host-banner-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+/* ==================== Inline Conversation Entry Button (Hover-Revealed, Zero Squeeze) ==================== */
+
+.loa-conv-open-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--loa-r-soft);
+  background: transparent;
+  white-space: nowrap;
+  flex: none;
+}
+
+@media (hover: hover) {
+  .loa-conv-open-btn:hover {
+    color: var(--loa-r-ink);
+    background: color-mix(in srgb, var(--loa-r-ink) 10%, transparent);
+  }
+}
+
+/* Score Sidebar: keep 3-icon .tl inside the 62px .ib slot so titles never clip on hover */
+.sr .tl:has([data-act="openConversation"]) {
+  padding: 2px 0 2px 4px;
+}
+
+.sr .tl:has([data-act="openConversation"]) .ic {
+  width: 22px;
+  height: 22px;
+}
+
+/* Score Monitor gutter: follow the exact .sr .tl hover rule so .gut .tx is never squeezed */
+.gut .loa-conv-open-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--lift, var(--loa-r-lift));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gut:has(:focus-visible) .loa-conv-open-btn,
+.gut:focus-visible .loa-conv-open-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .lane[data-row-hit="1"]:hover > .gut .loa-conv-open-btn,
+  .lane[data-row-hit="1"].is-hover > .gut .loa-conv-open-btn,
+  .gut:hover .loa-conv-open-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Merged Sidebar & Monitor: follow hover rule so titles and status chips keep 100% width at rest */
+.conv-l1 {
+  position: relative;
+}
+
+.conv-l1 .loa-conv-open-btn,
+.tile-top .loa-conv-open-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  background: var(--tile-b, var(--loa-r-lift));
+  box-shadow: -6px 0 6px var(--tile-b, var(--loa-r-lift));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.conv-tile.is-closed .conv-l1 .loa-conv-open-btn {
+  background: var(--surface, var(--loa-r-panel));
+  box-shadow: -6px 0 6px var(--surface, var(--loa-r-panel));
+}
+
+.conv-l1 .loa-conv-open-btn {
+  right: 24px;
+}
+
+.conv-l1:not(:has([data-act="rowMenu"])) .loa-conv-open-btn,
+.tile-top .loa-conv-open-btn {
+  right: 0;
+}
+
+.conv-tile:has(:focus-visible) .conv-l1 .loa-conv-open-btn,
+.conv-tile:focus-visible .conv-l1 .loa-conv-open-btn,
+.tile:has(:focus-visible) .tile-top .loa-conv-open-btn,
+.tile:focus-visible .tile-top .loa-conv-open-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.conv-l1 .chip,
+.conv-l1 .pulse-dots,
+.tile-top .chip,
+.tile-top .pulse-dots {
+  transition: opacity 110ms ease;
+}
+
+@media (hover: hover) {
+  .conv-tile:hover .conv-l1 .loa-conv-open-btn,
+  .tile:hover .tile-top .loa-conv-open-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .conv-tile:has(.loa-conv-open-btn):hover .conv-l1 .chip,
+  .conv-tile:has(.loa-conv-open-btn):hover .conv-l1 .pulse-dots,
+  .conv-tile:has(.loa-conv-open-btn):has(:focus-visible) .conv-l1 .chip,
+  .conv-tile:has(.loa-conv-open-btn):has(:focus-visible) .conv-l1 .pulse-dots,
+  .tile:has(.loa-conv-open-btn):hover .tile-top .chip,
+  .tile:has(.loa-conv-open-btn):hover .tile-top .pulse-dots,
+  .tile:has(.loa-conv-open-btn):has(:focus-visible) .tile-top .chip,
+  .tile:has(.loa-conv-open-btn):has(:focus-visible) .tile-top .pulse-dots {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (hover: none) {
+  .gut .loa-conv-open-btn,
+  .conv-l1 .loa-conv-open-btn,
+  .tile-top .loa-conv-open-btn {
+    position: static;
+    transform: none;
+    box-shadow: none;
+    background: transparent;
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+}
+
+body.loa-phone .gut .loa-conv-open-btn,
+body.loa-phone .conv-l1 .loa-conv-open-btn,
+body.loa-phone .tile-top .loa-conv-open-btn {
+  position: static;
+  transform: none;
+  box-shadow: none;
+  background: transparent;
+  opacity: 0.85;
+  pointer-events: auto;
+}
+
+/* ==================== Full Conversation & Task-Round Sheet Overlay ==================== */
+
+#loa-conv-overlay {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-offset-top, 0px);
+  height: var(--vv-height, 100dvh);
+  z-index: 320;
+  background: var(--loa-r-panel);
+  color: var(--loa-r-ink);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+#loa-conv-overlay[hidden] {
+  display: none !important;
+}
+
+/* Modals (/usage quota sheet, slash confirm dialogs) & toasts MUST stack above open conversation overlay. */
+.loa-modal-backdrop {
+  z-index: 360;
+}
+
+body.loa-phone .loa-modal-foot {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.loa-toast {
+  z-index: 380;
+}
+
+.loa-conv-hdr {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--loa-conv-hdr-pad-top, 12px) 14px 10px;
+  background: var(--loa-r-panel);
+}
+
+.loa-conv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-ink) 6%, transparent);
+  flex: none;
+}
+
+@media (hover: hover) {
+  .loa-conv-back:hover {
+    color: var(--loa-r-ink);
+    background: color-mix(in srgb, var(--loa-r-ink) 11%, transparent);
+  }
+}
+
+.loa-conv-hdr-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.loa-conv-hdr-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.1px;
+}
+
+.loa-conv-hdr-title .cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loa-conv-hdr-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--loa-r-soft);
+}
+
+.loa-conv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--loa-r-ink) 7%, transparent);
+  color: var(--loa-r-soft);
+}
+
+.loa-conv-pill.is-running {
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 16%, transparent);
+  color: var(--c, var(--loa-r-accent));
+}
+
+.loa-conv-pill.is-warn {
+  background: color-mix(in srgb, var(--loa-r-warn) 16%, transparent);
+  color: var(--loa-r-warn);
+}
+
+.loa-conv-pill.is-bad {
+  background: color-mix(in srgb, var(--loa-r-bad) 16%, transparent);
+  color: var(--loa-r-bad);
+}
+
+.loa-conv-pill.is-ok {
+  background: color-mix(in srgb, var(--loa-r-ok) 15%, transparent);
+  color: var(--loa-r-ok);
+}
+
+.loa-conv-hdr-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.loa-conv-notice-bar {
+  flex: none;
+  padding: 7px 14px;
+  margin: 0 12px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, transparent);
+}
+
+.loa-conv-notice-bar.is-warn {
+  color: var(--loa-r-ink);
+  background: color-mix(in srgb, var(--loa-r-warn) 12%, var(--loa-r-lift));
+}
+
+.loa-conv-notice-bar.is-bad {
+  color: var(--loa-r-ink);
+  background: color-mix(in srgb, var(--loa-r-bad) 12%, var(--loa-r-lift));
+}
+
+/* ==================== Scrollable Turn Stream ==================== */
+
+.loa-conv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px 18px;
+  position: relative;
+}
+
+.loa-conv-top-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 12px;
+  text-align: center;
+}
+
+.loa-conv-load-more {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-ink) 6%, transparent);
+}
+
+@media (hover: hover) {
+  .loa-conv-load-more:hover {
+    color: var(--loa-r-ink);
+    background: color-mix(in srgb, var(--loa-r-ink) 11%, transparent);
+  }
+}
+
+.loa-conv-history-note {
+  font-size: 12px;
+  color: var(--loa-r-dim);
+}
+
+.loa-conv-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 780px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.loa-turn-gap {
+  align-self: center;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--loa-r-dim);
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, transparent);
+}
+
+/* Quiet one-line local command & compaction entries (zero divider lines, expandable output) */
+.loa-cmd-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--loa-r-ink) 4%, var(--loa-r-lift));
+  color: var(--loa-r-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.loa-cmd-entry.is-error {
+  background: color-mix(in srgb, var(--loa-r-bad) 9%, var(--loa-r-lift));
+}
+
+.loa-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.loa-cmd-row.is-clickable {
+  cursor: pointer;
+}
+
+.loa-cmd-chip {
+  font-family: var(--loa-r-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--loa-r-ink);
+  flex: none;
+}
+
+.loa-cmd-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--loa-r-soft);
+}
+
+.loa-cmd-chev {
+  font-size: 11px;
+  color: var(--loa-r-dim);
+  flex: none;
+}
+
+.loa-cmd-out {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--loa-r-panel) 84%, transparent);
+  color: var(--loa-r-ink);
+  font-family: var(--loa-r-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+
+/* Slash command popup above reply box (max ~5 scrollable rows, >=44px touch targets, zero dividers) */
+.loa-slash-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--loa-r-lift);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+  max-height: min(244px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.loa-slash-menu[hidden] {
+  display: none !important;
+}
+
+.loa-slash-item {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--loa-r-ink);
+  text-align: left;
+  cursor: pointer;
+  flex: none;
+  box-sizing: border-box;
+}
+
+.loa-slash-item.is-active,
+.loa-slash-item:active {
+  background: color-mix(in srgb, var(--loa-r-accent) 16%, transparent);
+}
+
+@media (hover: hover) {
+  .loa-slash-item:not(.is-pc-only):hover {
+    background: color-mix(in srgb, var(--loa-r-ink) 8%, transparent);
+  }
+}
+
+.loa-slash-item.is-pc-only {
+  opacity: 0.56;
+  cursor: default;
+}
+
+.loa-slash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.loa-slash-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.loa-slash-name {
+  font-family: var(--loa-r-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--loa-r-ink);
+}
+
+.loa-slash-args {
+  font-size: 11.5px;
+  color: var(--loa-r-dim);
+}
+
+.loa-slash-desc {
+  font-size: 12px;
+  color: var(--loa-r-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loa-slash-tag {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--loa-r-dim);
+  background: color-mix(in srgb, var(--loa-r-ink) 6%, transparent);
+  white-space: nowrap;
+}
+
+/* Local /usage quota sheet inside modal (clean score typography, zero dividers) */
+.loa-usage-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.loa-usage-age {
+  font-size: 12px;
+  color: var(--loa-r-dim);
+}
+
+.loa-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.loa-usage-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--loa-r-ink) 4%, var(--loa-r-lift));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loa-usage-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.loa-usage-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--loa-r-ink);
+}
+
+.loa-usage-pct {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--loa-r-ink);
+}
+
+.loa-usage-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--loa-r-ink) 10%, transparent);
+  overflow: hidden;
+}
+
+.loa-usage-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--c, var(--loa-r-accent));
+}
+
+.loa-usage-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--loa-r-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+body.loa-kbd-open .loa-slash-menu {
+  max-height: min(204px, 44vh);
+}
+
+.loa-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  contain: content;
+}
+
+.loa-turn-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--loa-r-dim);
+}
+
+.loa-turn-num {
+  font-weight: 600;
+  color: var(--loa-r-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.loa-turn-user {
+  align-self: flex-end;
+  max-width: min(88%, 640px);
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 13%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.loa-turn-assistant {
+  padding: 2px 2px 4px;
+  color: var(--loa-r-ink);
+  font-size: 14px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.loa-turn-assistant.is-running {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 7%, var(--loa-r-lift));
+}
+
+.loa-turn-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.loa-turn-tool-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, transparent);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.loa-turn-tool-chip b {
+  font-family: var(--loa-r-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--loa-r-ink);
+}
+
+.loa-conv-jump-bottom {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--loa-r-ink);
+  background: var(--loa-r-lift);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
+}
+
+/* ==================== Inert Markdown Typography ==================== */
+
+.loa-md > *:first-child {
+  margin-top: 0;
+}
+
+.loa-md > *:last-child {
+  margin-bottom: 0;
+}
+
+.loa-md-p {
+  margin: 0 0 9px;
+}
+
+.loa-md-h {
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 14px 0 6px;
+  letter-spacing: -0.1px;
+}
+
+.loa-md-h1,
+.loa-md-h2 {
+  font-size: 16px;
+}
+
+.loa-md-h3 {
+  font-size: 15px;
+}
+
+.loa-md-h4,
+.loa-md-h5,
+.loa-md-h6 {
+  font-size: 14px;
+  color: var(--loa-r-soft);
+}
+
+.loa-md-code {
+  font-family: var(--loa-r-mono);
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--loa-r-ink) 9%, transparent);
+}
+
+.loa-md-codewrap {
+  margin: 9px 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, var(--loa-r-lift));
+  overflow: hidden;
+}
+
+.loa-md-codehdr {
+  padding: 4px 11px;
+  font-family: var(--loa-r-mono);
+  font-size: 11px;
+  color: var(--loa-r-dim);
+  background: color-mix(in srgb, var(--loa-r-ink) 4%, transparent);
+}
+
+.loa-md-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--loa-r-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.loa-md-math {
+  font-family: var(--loa-r-mono);
+  font-size: 0.93em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--loa-r-accent) 10%, transparent);
+  color: var(--loa-r-ink);
+  white-space: normal;
+}
+
+/* Keep immediately trailing punctuation (e.g. Chinese comma / full stop) glued to inline formulas. */
+.loa-md-math-tail {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.loa-md-math-punct {
+  font-family: var(--vscode-font-family, var(--sans, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif));
+  font-size: calc(1em / 1.1);
+  font-weight: 400;
+  font-style: normal;
+}
+
+.loa-md-math-keep {
+  display: inline-block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.loa-md-math-block {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--loa-r-accent) 8%, var(--loa-r-lift));
+  font-family: var(--loa-r-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+/* Typeset formulas (KaTeX): no chip background, same ink as the text around them. */
+.loa-md-math.is-tex {
+  padding: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 1em;
+}
+
+.loa-md-math-block.is-tex {
+  display: block;
+  margin: 8px 0;
+  padding: 4px 0;
+  background: none;
+  font-family: inherit;
+  font-size: 1em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.katex {
+  font-size: 1.1em;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.loa-md-math-block .katex-display,
+.loa-md-math .katex-display {
+  margin: 0;
+}
+
+.loa-md-math.is-env {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.loa-md-tablewrap {
+  margin: 10px 0;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--loa-r-ink) 3%, var(--loa-r-lift));
+}
+
+.loa-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.loa-md-table th,
+.loa-md-table td {
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.loa-md-table th {
+  font-weight: 600;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, transparent);
+}
+
+.loa-md-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--loa-r-ink) 3%, transparent);
+}
+
+.loa-md-quote {
+  margin: 9px 0;
+  padding: 6px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--c, var(--loa-r-accent)) 55%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--loa-r-ink) 4%, transparent);
+  color: var(--loa-r-soft);
+}
+
+.loa-md-list {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+ul.loa-md-list {
+  list-style-type: disc;
+}
+
+ul.loa-md-list ul.loa-md-list {
+  list-style-type: circle;
+}
+
+ol.loa-md-list {
+  list-style-type: decimal;
+}
+
+.loa-md-list .loa-md-list {
+  margin: 4px 0 4px;
+  padding-left: 18px;
+}
+
+.loa-md-list li {
+  margin: 3px 0;
+}
+
+.loa-md-hr {
+  border: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--loa-r-ink) 9%, transparent);
+  margin: 12px 0;
+}
+
+.loa-md-link {
+  color: var(--loa-r-soft);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.loa-md-img-blocked {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--loa-r-dim);
+  background: color-mix(in srgb, var(--loa-r-ink) 6%, transparent);
+}
+
+/* ==================== Reply Composer, Staged Context Choice & Receipt Strip ==================== */
+
+.loa-reply-dock {
+  flex: none;
+  background: var(--loa-r-panel);
+  padding: 8px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 12%);
+}
+
+.loa-reply-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loa-reply-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loa-reply-top:empty {
+  display: none;
+}
+
+.loa-reply-status-strip {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--loa-r-ink) 5%, var(--loa-r-lift));
+  color: var(--loa-r-soft);
+}
+
+.loa-reply-status-strip.is-wait {
+  background: color-mix(in srgb, var(--loa-r-accent) 11%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+}
+
+.loa-reply-status-strip.is-sending {
+  background: color-mix(in srgb, var(--loa-r-accent) 15%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+}
+
+.loa-reply-status-strip.is-ok {
+  background: color-mix(in srgb, var(--loa-r-ok) 13%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+}
+
+.loa-reply-status-strip.is-unconfirmed {
+  background: color-mix(in srgb, var(--loa-r-warn) 15%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+}
+
+.loa-reply-status-strip.is-unsent,
+.loa-reply-status-strip.is-bad {
+  background: color-mix(in srgb, var(--loa-r-bad) 13%, var(--loa-r-lift));
+  color: var(--loa-r-ink);
+}
+
+.loa-receipt-badge {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.loa-receipt-detail {
+  flex: 1;
+  min-width: 140px;
+  color: var(--loa-r-soft);
+}
+
+.loa-receipt-kept {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--loa-r-panel) 78%, transparent);
+  font-size: 12.5px;
+  color: var(--loa-r-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 110px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+
+.loa-receipt-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.loa-staged-box {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--loa-r-warn) 10%, var(--loa-r-lift));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.loa-staged-box-hdr {
+  font-weight: 600;
+  color: var(--loa-r-ink);
+}
+
+.loa-staged-titles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--loa-r-soft);
+  font-size: 12px;
+}
+
+.loa-staged-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loa-choice-chip {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--loa-r-soft);
+  background: color-mix(in srgb, var(--loa-r-panel) 82%, transparent);
+}
+
+.loa-choice-chip.is-picked {
+  color: var(--loa-r-ink);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--loa-r-accent) 24%, var(--loa-r-panel));
+}
+
+.loa-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--loa-r-lift);
+}
+
+.loa-reply-box.is-disabled {
+  opacity: 0.72;
+}
+
+.loa-reply-textarea {
+  width: 100%;
+  min-height: 52px;
+  max-height: 180px;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--loa-r-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 0;
+  overscroll-behavior: contain;
+}
+
+.loa-reply-textarea::placeholder {
+  color: var(--loa-r-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loa-reply-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loa-reply-hint {
+  font-size: 11.5px;
+  color: var(--loa-r-dim);
+  flex: 1;
+  min-width: 120px;
+}
+
+.loa-reply-hint.is-err {
+  color: var(--loa-r-bad);
+}
+
+.loa-reply-count {
+  font-size: 11.5px;
+  color: var(--loa-r-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.loa-reply-send {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 24%, var(--loa-r-panel));
+  color: var(--loa-r-ink);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .loa-reply-send:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 34%, var(--loa-r-panel));
+  }
+}
+
+.loa-reply-send:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.loa-reply-action-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--loa-r-ink);
+  background: color-mix(in srgb, var(--loa-r-ink) 9%, transparent);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .loa-reply-action-btn:hover {
+    background: color-mix(in srgb, var(--loa-r-ink) 15%, transparent);
+  }
+}
+
+.loa-reply-action-btn.is-primary {
+  background: color-mix(in srgb, var(--loa-r-warn) 26%, var(--loa-r-panel));
+}
+
+/* ==================== Phone & Touch Responsive Layout (390px Portrait / 844px Landscape) ==================== */
+
+body.loa-phone {
+  --loa-composer-bottom-radius: 40px;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.loa-phone.loa-kbd-open {
+  --loa-composer-bottom-radius: 16px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .score-side .sr .tl,
+  .score-mon .gut .loa-conv-open-btn {
+    opacity: 1 !important;
+  }
+
+  .lane[data-row-hit="1"],
+  .lane[data-row-hit="1"] > .gut,
+  .sr,
+  .bead,
+  .line1.rtl,
+  .tile,
+  .conv-tile,
+  .sb-task,
+  .loa-tl-row,
+  .tr-row,
+  .rt-line {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+body.loa-phone .sr,
+body.loa-phone .gut,
+body.loa-phone .loa-conv-back,
+body.loa-phone .loa-reply-send,
+body.loa-phone .loa-choice-chip,
+body.loa-phone .loa-reply-action-btn {
+  min-height: 40px;
+}
+
+/* Phone bottom-edge compact reply composer: flush full width & bottom, concentric display corners */
+body.loa-phone #loa-conv-overlay {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+body.loa-phone .loa-conv-scroll {
+  padding: 6px calc(10px + env(safe-area-inset-right, 0px)) 12px calc(10px + env(safe-area-inset-left, 0px));
+}
+
+body.loa-phone .loa-reply-dock {
+  background: var(--loa-r-lift);
+  border-radius: 16px 16px var(--loa-composer-bottom-radius) var(--loa-composer-bottom-radius);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+body.loa-phone .loa-reply-inner {
+  max-width: none;
+  margin: 0;
+  width: 100%;
+  gap: 0;
+}
+
+body.loa-phone .loa-reply-top {
+  padding: 8px calc(12px + env(safe-area-inset-right, 0px)) 2px calc(12px + env(safe-area-inset-left, 0px));
+  gap: 6px;
+}
+
+body.loa-phone .loa-reply-top:empty {
+  display: none;
+  padding: 0;
+}
+
+body.loa-phone .loa-reply-status-strip {
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+body.loa-phone .loa-receipt-detail {
+  min-width: 0;
+}
+
+body.loa-phone .loa-receipt-kept {
+  padding: 5px 8px;
+  max-height: 76px;
+  font-size: 12px;
+}
+
+body.loa-phone .loa-staged-box {
+  padding: 7px 10px;
+  border-radius: 10px;
+  gap: 5px;
+  font-size: 12px;
+}
+
+body.loa-phone .loa-reply-box {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px calc(12px + env(safe-area-inset-right, 0px)) 14px calc(20px + env(safe-area-inset-left, 0px));
+  border-radius: 0;
+  background: transparent;
+}
+
+body.loa-phone.loa-kbd-open .loa-reply-box {
+  padding: 6px calc(10px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px));
+}
+
+body.loa-phone .loa-reply-textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  font-family: inherit;
+  font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
+  line-height: 24px;
+  min-height: 40px;
+  height: 40px;
+  max-height: 50dvh;
+  padding: 8px 0;
+  margin: 0;
+  box-sizing: border-box;
+  resize: none;
+  overflow-y: hidden;
+  overflow-x: hidden;
+}
+
+body.loa-phone .loa-reply-textarea:focus,
+body.loa-phone .loa-reply-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+body.loa-phone .loa-reply-bar {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 2px;
+  flex: none;
+}
+
+body.loa-phone .loa-reply-hint {
+  display: none;
+}
+
+body.loa-phone .loa-reply-count {
+  font-size: 10.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+body.loa-phone .loa-reply-count[hidden] {
+  display: none !important;
+}
+
+body.loa-phone .loa-reply-count.is-over {
+  color: var(--loa-r-bad);
+  font-weight: 600;
+}
+
+body.loa-phone .loa-reply-send.is-icon {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+body.loa-phone .loa-reply-send.is-icon .loa-reply-send-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 30%, var(--loa-r-panel));
+  color: var(--loa-r-ink);
+}
+
+body.loa-phone .loa-reply-send.is-icon:active:not(:disabled) .loa-reply-send-ic {
+  background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 44%, var(--loa-r-panel));
+}
+
+body.loa-phone .loa-reply-send.is-icon:disabled {
+  opacity: 1;
+}
+
+body.loa-phone .loa-reply-send.is-icon:disabled .loa-reply-send-ic {
+  opacity: 0.38;
+}
+
+/* Portrait phone (<= 520px): clean single-column cards & sessions */
+@media (max-width: 520px) {
+  body.loa-phone .score-mon .lead {
+    padding: 12px 12px 8px;
+  }
+  body.loa-phone .score-mon .quota {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 4px 12px 12px;
+  }
+  body.loa-phone .score-mon .q {
+    display: grid;
+    grid-template-columns: 88px 1fr;
+    column-gap: 10px;
+  }
+  body.loa-phone .score-mon .q .top {
+    grid-row: 1 / 4;
+    display: block;
+  }
+  body.loa-phone .score-mon .q .top b {
+    display: block;
+  }
+  body.loa-phone .loa-conv-hdr {
+    padding: var(--loa-conv-hdr-pad-top, 10px) 10px 8px;
+  }
+  body.loa-phone .loa-turn-user {
+    max-width: 92%;
+  }
+}
+
+/* Landscape phone (~844x390): optimize timeline density and header compactness */
+@media (min-width: 521px) and (max-height: 460px) {
+  body.loa-phone .score-mon .lead {
+    padding: 8px 14px 6px;
+  }
+  body.loa-phone .score-mon .lead h1 {
+    font-size: 16px;
+  }
+  body.loa-phone .score-mon .quota {
+    padding: 2px 14px 8px;
+    gap: 12px;
+  }
+  body.loa-phone .loa-conv-hdr {
+    padding: var(--loa-conv-hdr-pad-top, 6px) 14px 6px;
+  }
+}

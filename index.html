@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-ui-style="score" data-theme="dark" class="vscode-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.xlacia.xyz wss://api.xlacia.xyz; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none';"
+  >
+  <meta name="theme-color" content="#181c20">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <!-- "default", never "black-translucent": iOS 26 blurs whatever sits under a translucent status bar. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LoA">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="preconnect" href="https://api.xlacia.xyz" crossorigin="use-credentials">
+  <link rel="icon" type="image/svg+xml" href="./icon-crown.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-crown-180.png">
+  <title>LordOfAgent Remote</title>
+  <link rel="stylesheet" href="./ui/katex/katex.min.css">
+  <link id="loa-style-score" rel="stylesheet" href="./ui/score.css">
+  <link id="loa-style-merged" rel="stylesheet" href="./ui/merged.css" disabled>
+  <link rel="stylesheet" href="./app.css">
+  <link rel="modulepreload" href="./transport/index.mjs">
+  <link rel="modulepreload" href="./transport/encoding.mjs">
+  <link rel="modulepreload" href="./transport/crypto.mjs">
+  <link rel="modulepreload" href="./transport/pairing.mjs">
+  <link rel="modulepreload" href="./transport/replay.mjs">
+  <link rel="modulepreload" href="./transport/envelope.mjs">
+</head>
+<body class="vscode-dark loa-web-pwa" data-surface="monitor" data-ui-style="score" data-style="score">
+  <!-- Solid strip at the very top edge; iOS 26 then paints a plain colour there instead of its blur. -->
+  <div class="loa-top-edge" aria-hidden="true"></div>
+
+  <header class="loa-pwa-bar" aria-label="远程控制栏">
+    <span class="loa-pwa-brand">
+      <span id="loa-pwa-dot" class="loa-pwa-dot" aria-hidden="true"></span>
+      <span>LoA</span>
+    </span>
+    <span id="loa-pwa-status" class="loa-pwa-status-text">加载中…</span>
+    <div class="loa-pwa-controls">
+      <button type="button" id="loa-btn-layout" class="loa-pwa-btn" title="切换列表 / 时间轴">时间轴</button>
+      <button type="button" id="loa-btn-foldall" class="loa-pwa-btn loa-pwa-icon-btn" title="全部收起" aria-label="全部收起" hidden>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg>
+      </button>
+      <button type="button" id="loa-btn-more" class="loa-pwa-btn loa-pwa-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="loa-shell-menu" title="显示与安全选项" aria-label="更多选项">···</button>
+    </div>
+  </header>
+
+  <div id="loa-shell-menu" class="loa-shell-menu" hidden role="menu" aria-label="显示与安全选项">
+    <div class="loa-shell-menu-group">
+      <div class="loa-shell-menu-label">显示</div>
+      <button type="button" id="loa-btn-style" class="loa-shell-menu-item" role="menuitem">
+        <span class="loa-shell-menu-title">界面风格</span>
+        <span class="loa-shell-menu-val" data-shell-val="style">总谱</span>
+      </button>
+      <button type="button" id="loa-btn-theme" class="loa-shell-menu-item" role="menuitem">
+        <span class="loa-shell-menu-title">外观主题</span>
+        <span class="loa-shell-menu-val" data-shell-val="theme">深色</span>
+      </button>
+    </div>
+    <div id="loa-shell-sec-group" class="loa-shell-menu-group" hidden>
+      <div class="loa-shell-menu-label">通知与安全</div>
+      <button type="button" id="loa-btn-notify" class="loa-shell-menu-item" role="menuitem" hidden>
+        <span class="loa-shell-menu-title">推送通知</span>
+        <span class="loa-shell-menu-val">设置</span>
+      </button>
+      <button type="button" id="loa-btn-lock" class="loa-shell-menu-item" role="menuitem" hidden>
+        <span class="loa-shell-menu-title">立即锁定</span>
+        <span class="loa-shell-menu-val">面容 ID</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="loa-update-banner" class="loa-update-banner" hidden role="status"></div>
+  <section id="loa-notify-sheet" class="loa-notify-sheet" hidden aria-label="推送通知设置"></section>
+
+  <!-- Single mount point reserved for login, home-screen prompt, lock, and pairing UI -->
+  <section id="loa-auth-gate" hidden aria-label="登录与配对"></section>
+
+  <!-- Shared UI containers reused verbatim by extension/media/ui/shared.js -->
+  <div id="loa-host-banner" hidden></div>
+  <div id="loa-push-prompt" class="loa-push-prompt" hidden role="region" aria-label="通知提醒"></div>
+  <main id="loa-root"></main>
+  <div id="loa-conv-overlay" hidden></div>
+  <div id="loa-route-map-overlay" hidden></div>
+  <div id="loa-menu" class="loa-menu" hidden></div>
+  <div id="loa-tooltip" class="loa-tooltip" hidden></div>
+  <div id="loa-modal-backdrop" class="loa-modal-backdrop" hidden></div>
+  <div id="loa-toast" class="loa-toast" hidden></div>
+
+  <!-- Build id (never cached) and optional build-time site config -->
+  <script src="./build-id.js"></script>
+  <script src="./site-config.js"></script>
+
+  <!-- Shared UI pure renderers from extension/media/ui/ -->
+  <script src="./ui/katex/katex.min.js"></script>
+  <script src="./ui/layoutRules.js"></script>
+  <script src="./ui/instruments.js"></script>
+  <script src="./ui/score.js"></script>
+  <script src="./ui/merged.js"></script>
+
+  <!-- Snapshot model projection + small message adapter + production real relay transport -->
+  <script src="./snapshotModel.js"></script>
+  <script src="./adapter.js"></script>
+  <script src="./relayTransport.js"></script>
+  <script src="./boot.js"></script>
+
+  <!-- Shared UI controller from extension/media/ui/ -->
+  <script src="./ui/shared.js"></script>
+</body>
+</html>

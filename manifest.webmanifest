@@ -1,0 +1,30 @@
+{
+  "name": "LordOfAgent Remote",
+  "short_name": "LoA",
+  "description": "Monitor sessions, read full transcripts, and reply from phone or desktop.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#181c20",
+  "theme_color": "#181c20",
+  "icons": [
+    {
+      "src": "./icon-crown-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-crown-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-crown.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,1034 @@
+/* LordOfAgent Remote Web App Shell Styles
+ * Quiet top chrome matching the `score` aesthetic (no dividers, hierarchy by size and weight),
+ * safe-area support, portrait-first 390px layout, landscape 844px timeline layout,
+ * clean shell overflow menu, and strict phone-only control pruning.
+ */
+
+:root {
+  --loa-page-bg: #181c20;
+}
+
+:root.vscode-light,
+:root[data-theme="light"] {
+  --loa-page-bg: #fbfcfd;
+}
+
+:root[data-ui-style="merged"],
+body[data-ui-style="merged"] {
+  --loa-page-bg: #1b1c20;
+}
+
+:root[data-ui-style="merged"].vscode-light,
+:root[data-ui-style="merged"][data-theme="light"],
+body.vscode-light[data-ui-style="merged"] {
+  --loa-page-bg: #fafbfc;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--panel, var(--bg, var(--loa-page-bg)));
+  color: var(--ink, var(--fg, #e6eaed));
+  -webkit-text-size-adjust: 100%;
+}
+
+html.loa-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+body.loa-scroll-locked {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+/* iOS 26 lays a blur over the top edge of home-screen apps unless an opaque, full-width fixed/sticky
+   box touches that edge. When safe-area-inset-top is 0 (modern "default" icon or landscape), the
+   strip is taken out of layout/sight and the opaque sticky bar / full-screen fixed sheet sits
+   directly at the top edge. When inset > 0 (older translucent status bar), keep the ~40 pt extra
+   clearance strip so content clears the blur zone. */
+:root {
+  --loa-top-edge: env(safe-area-inset-top, 0px);
+  --loa-bar-pad-top: 4px;
+  --loa-phone-bar-pad-top: 2px;
+  --loa-phone-land-bar-pad-top: 2px;
+}
+
+@media (display-mode: standalone) and (pointer: coarse) {
+  :root {
+    --loa-top-edge: calc(env(safe-area-inset-top, 0px) + min(40px, env(safe-area-inset-top, 0px)));
+    --loa-bar-pad-top: 2px;
+    --loa-phone-bar-pad-top: 2px;
+    --loa-phone-land-bar-pad-top: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  :root.loa-standalone {
+    --loa-top-edge: calc(env(safe-area-inset-top, 0px) + min(40px, env(safe-area-inset-top, 0px)));
+    --loa-bar-pad-top: 2px;
+    --loa-phone-bar-pad-top: 2px;
+    --loa-phone-land-bar-pad-top: 2px;
+  }
+}
+
+.loa-inset-probe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: env(safe-area-inset-top, 0px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loa-top-edge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--loa-top-edge);
+  z-index: 330;
+  background-color: var(--panel, var(--bg, var(--loa-page-bg)));
+  pointer-events: none;
+}
+
+:root.loa-inset-zero .loa-top-edge {
+  display: none !important;
+}
+
+.loa-pwa-bar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: calc(var(--loa-bar-pad-top) + var(--loa-top-edge)) calc(12px + env(safe-area-inset-right, 0px)) 4px calc(12px + env(safe-area-inset-left, 0px));
+  background-color: var(--panel, var(--bg, var(--loa-page-bg)));
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  font-size: 13px;
+  line-height: 1.3;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.loa-pwa-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink, var(--fg, #e6eaed));
+  letter-spacing: -0.15px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.loa-pwa-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agy, var(--green, #74c4a4));
+  flex: none;
+}
+
+.loa-pwa-dot.is-offline {
+  background: var(--dim, var(--muted, #7f8b95));
+}
+
+.loa-pwa-dot.is-warn {
+  background: var(--gold, var(--amber, #edc55f));
+}
+
+.loa-pwa-status-text {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim, var(--muted, #7f8b95));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.loa-pwa-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.loa-pwa-select,
+.loa-pwa-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink, var(--fg, #e6eaed));
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 7%, transparent);
+  cursor: pointer;
+  max-width: 150px;
+  white-space: nowrap;
+}
+
+.loa-pwa-more-btn,
+.loa-pwa-icon-btn {
+  padding: 5px 9px;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loa-pwa-more-btn {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.loa-pwa-icon-btn[hidden] {
+  display: none !important;
+}
+
+.loa-pwa-more-btn[aria-expanded="true"] {
+  color: var(--ink, var(--fg, #e6eaed));
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 9%, transparent);
+}
+
+.loa-pwa-select option {
+  background: var(--lift, var(--surface-2, #20252a));
+  color: var(--ink, var(--fg, #e6eaed));
+}
+
+@media (hover: hover) {
+  .loa-pwa-more-btn:hover,
+  .loa-pwa-icon-btn:hover {
+    color: var(--ink, var(--fg, #e6eaed));
+    background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 9%, transparent);
+  }
+
+  .loa-pwa-btn:hover,
+  .loa-pwa-select:hover {
+    background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 12%, transparent);
+  }
+}
+
+.loa-pwa-btn.is-active {
+  background: color-mix(in srgb, var(--codex, var(--accent, #93abe8)) 22%, transparent);
+  font-weight: 600;
+}
+
+/* Quiet overflow menu: zero dividers, hierarchy purely by size, weight, and spacing */
+.loa-shell-menu {
+  position: fixed;
+  top: 44px;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 260;
+  min-width: 212px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 8px;
+  border-radius: 14px;
+  background: var(--lift, var(--surface-2, #20252a));
+  box-shadow: 0 12px 32px rgb(0 0 0 / 32%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+html.vscode-light .loa-shell-menu,
+body.vscode-light .loa-shell-menu {
+  background: var(--panel, #fbfcfd);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 14%);
+}
+
+.loa-shell-menu[hidden] {
+  display: none !important;
+}
+
+.loa-shell-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.loa-shell-menu-group[hidden] {
+  display: none !important;
+}
+
+.loa-shell-menu-label {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--dim, var(--muted, #7f8b95));
+}
+
+.loa-shell-menu-item {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink, var(--fg, #e6eaed));
+  cursor: pointer;
+  text-align: left;
+}
+
+.loa-shell-menu-item:active {
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 8%, transparent);
+}
+
+@media (hover: hover) {
+  .loa-shell-menu-item:hover {
+    background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 8%, transparent);
+  }
+}
+
+.loa-shell-menu-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink, var(--fg, #e6eaed));
+}
+
+.loa-shell-menu-val {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  white-space: nowrap;
+}
+
+/* Auth/Pairing mount point reserved for VPS lane transport */
+#loa-auth-gate {
+  max-width: 420px;
+  margin: 20px auto;
+  padding: 0 calc(14px + env(safe-area-inset-right, 0px)) 24px calc(14px + env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+}
+
+#loa-auth-gate[hidden] {
+  display: none !important;
+}
+
+.loa-gate-card {
+  background: var(--lift, var(--surface-2, #20252a));
+  border-radius: 16px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.loa-gate-eyebrow {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--agy, #74c4a4);
+}
+
+.loa-gate-eyebrow.is-danger {
+  color: var(--bad, #e27f78);
+}
+
+.loa-gate-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ink, var(--fg, #e6eaed));
+}
+
+.loa-gate-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+}
+
+.loa-gate-steps {
+  margin: 2px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink, var(--fg, #e6eaed));
+}
+
+.loa-gate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loa-gate-field label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+}
+
+.loa-gate-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 14%, transparent);
+  background: var(--panel, var(--bg, var(--loa-page-bg)));
+  color: var(--ink, var(--fg, #e6eaed));
+  padding: 10px 11px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.loa-gate-field textarea::placeholder {
+  color: var(--dim, var(--muted, #7f8b95));
+}
+
+.loa-gate-camera {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loa-gate-camera[hidden] {
+  display: none;
+}
+
+.loa-gate-camera video {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: #000;
+  object-fit: cover;
+}
+
+.loa-gate-error {
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--bad, #f1999e);
+  background: color-mix(in srgb, var(--bad, #e27f78) 13%, transparent);
+}
+
+.loa-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.loa-gate-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink, var(--fg, #e6eaed));
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 9%, var(--panel, var(--bg, var(--loa-page-bg))));
+  cursor: pointer;
+  flex: 1 1 auto;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.loa-gate-btn.is-primary {
+  background: #74c4a4;
+  color: #0e1d17;
+}
+
+html.vscode-light .loa-gate-btn.is-primary,
+body.vscode-light .loa-gate-btn.is-primary,
+:root[data-theme="light"] .loa-gate-btn.is-primary {
+  background: #1f7d5c;
+  color: #ffffff;
+}
+
+.loa-gate-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.loa-update-banner {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  background: color-mix(in srgb, var(--codex, #93abe8) 18%, var(--panel, #181c20));
+  color: var(--ink, var(--fg, #e6eaed));
+  text-align: center;
+}
+
+.loa-notify-sheet {
+  max-width: 440px;
+  margin: 8px auto 4px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.loa-notify-card {
+  background: var(--lift, var(--surface-2, #20252a));
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 12.5px;
+}
+
+.loa-notify-head,
+.loa-notify-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.loa-notify-row .loa-gate-btn {
+  flex: none;
+  padding: 7px 12px;
+  min-height: 36px;
+  font-size: 12.5px;
+}
+
+.loa-notify-title {
+  font-weight: 600;
+  color: var(--ink, var(--fg, #e6eaed));
+}
+
+.loa-notify-sub,
+.loa-notify-meta {
+  font-size: 11.5px;
+  color: var(--dim, var(--muted, #7f8b95));
+}
+
+.loa-notify-msg {
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 7%, transparent);
+}
+
+.loa-notify-msg[hidden] {
+  display: none !important;
+}
+
+.loa-notify-msg.is-ok {
+  color: var(--agy, #74c4a4);
+  background: color-mix(in srgb, var(--agy, #74c4a4) 13%, transparent);
+}
+
+html.vscode-light .loa-notify-msg.is-ok,
+body.vscode-light .loa-notify-msg.is-ok,
+:root[data-theme="light"] .loa-notify-msg.is-ok {
+  color: #16654a;
+  background: color-mix(in srgb, #1f7d5c 11%, transparent);
+}
+
+.loa-notify-msg.is-err {
+  color: var(--bad, #f1999e);
+  background: color-mix(in srgb, var(--bad, #e27f78) 13%, transparent);
+}
+
+html.vscode-light .loa-notify-msg.is-err,
+body.vscode-light .loa-notify-msg.is-err,
+:root[data-theme="light"] .loa-notify-msg.is-err {
+  color: #b5342d;
+  background: color-mix(in srgb, #cf463f 11%, transparent);
+}
+
+/* Quiet dismissible main-list push prompt (zero dividers, matches score/merged look) */
+.loa-push-prompt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px calc(12px + env(safe-area-inset-right, 0px)) 2px calc(12px + env(safe-area-inset-left, 0px));
+  padding: 7px 8px 7px 12px;
+  border-radius: 10px;
+  background: var(--lift, var(--surface-2, #20252a));
+  font-size: 12.5px;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+html.vscode-light .loa-push-prompt,
+body.vscode-light .loa-push-prompt,
+:root[data-theme="light"] .loa-push-prompt {
+  background: color-mix(in srgb, var(--ink, #1c2329) 5%, var(--panel, #fbfcfd));
+}
+
+.loa-push-prompt[hidden] {
+  display: none !important;
+}
+
+.loa-push-prompt-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  font-weight: 500;
+}
+
+.loa-push-prompt-enable {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 12px;
+  min-height: 30px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  background: #74c4a4;
+  color: #0e1d17;
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+}
+
+html.vscode-light .loa-push-prompt-enable,
+body.vscode-light .loa-push-prompt-enable,
+:root[data-theme="light"] .loa-push-prompt-enable {
+  background: #1f7d5c;
+  color: #ffffff;
+}
+
+.loa-push-prompt-close {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--dim, var(--muted, #7f8b95));
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loa-push-prompt-close:active {
+  background: color-mix(in srgb, var(--ink, var(--fg, #e6eaed)) 8%, transparent);
+}
+
+.loa-notify-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft, var(--fg-soft, #a9b3bb));
+  cursor: pointer;
+}
+
+.loa-notify-toggle input {
+  margin-top: 2px;
+  accent-color: var(--agy, #74c4a4);
+}
+
+#loa-root {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Compact density view-state mode (toggled locally via merged overflow menu) */
+body.loa-compact .merged-mon .mon-body {
+  padding: 6px 8px 12px;
+  gap: 6px;
+}
+
+body.loa-compact .merged-mon .tile {
+  padding: 5px 8px;
+  gap: 3px;
+}
+
+body.loa-compact .merged-mon .tile.tier-hero {
+  min-height: 86px;
+  padding: 7px 9px;
+}
+
+body.loa-compact .merged-mon .tile.tier-cmd,
+body.loa-compact .merged-mon .tile.tier-wk,
+body.loa-compact .merged-mon .tile.tier-mini {
+  min-height: 44px;
+}
+
+body.loa-compact .merged-sb .sb-card-body {
+  padding: 4px 6px 6px;
+  gap: 3px;
+}
+
+body.loa-compact .merged-sb .conv-tile {
+  padding: 4px 7px;
+  gap: 2px;
+}
+
+/* Read-only inert display items (quota rows & notes kept readable without dead clicks) */
+body.loa-web-pwa .loa-phone-inert,
+body.loa-web-pwa .merged-mon .q-row,
+body.loa-web-pwa .merged-sb .sb-card-note,
+body.loa-web-pwa .merged-sb .conv-note {
+  opacity: 1 !important;
+  cursor: default !important;
+  pointer-events: none !important;
+}
+
+/* Phone portrait (390px) adjustments */
+body.loa-phone .loa-pwa-bar {
+  padding-top: calc(var(--loa-phone-bar-pad-top) + var(--loa-top-edge));
+  padding-bottom: 2px;
+}
+
+body.loa-phone .loa-pwa-bar .loa-pwa-btn {
+  min-height: 40px;
+  min-width: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+/* The bar itself carries the top inset; a second one on <body> left an uncovered gap above it. */
+body.loa-web-pwa.loa-phone {
+  padding-top: 0;
+}
+
+body.loa-web-pwa #loa-conv-overlay {
+  padding-top: var(--loa-top-edge);
+  background-color: var(--panel, var(--bg, var(--loa-page-bg)));
+  box-sizing: border-box;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.loa-web-pwa.loa-phone #loa-conv-overlay {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
+
+body.loa-web-pwa .loa-modal-backdrop {
+  top: var(--vv-offset-top, 0px);
+  height: var(--vv-height, 100dvh);
+  bottom: auto;
+  background-color: var(--panel, var(--bg, var(--loa-page-bg)));
+  padding-top: calc(var(--loa-top-edge) + 12px);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.loa-web-pwa .loa-modal {
+  max-height: 100%;
+  overscroll-behavior: contain;
+}
+
+body.loa-web-pwa .loa-modal-body {
+  overscroll-behavior: contain;
+}
+
+/* On phone, the conversation sheet drops the visible header completely; keep VoiceOver back/title
+   without taking visible space, and start the transcript right below the status bar or inset. */
+body.loa-phone .loa-conv-hdr {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+body.loa-phone .loa-conv-notices {
+  display: none !important;
+}
+
+body.loa-phone .score-side .sr .tl {
+  position: static;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  background: none;
+  padding: 0 0 0 4px;
+}
+
+body.loa-phone .score-side .sr:focus-visible:has(.tl) .ib {
+  visibility: visible;
+}
+
+@media (max-width: 520px) {
+  .loa-pwa-select {
+    max-width: 112px;
+  }
+  .loa-pwa-bar {
+    gap: 6px;
+    padding-left: calc(10px + env(safe-area-inset-left, 0px));
+    padding-right: calc(10px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* Landscape phone (844x390): keep chrome minimal so timeline dominates while keeping 40px touch targets */
+@media (min-width: 521px) and (max-height: 460px) {
+  .loa-pwa-bar,
+  body.loa-phone .loa-pwa-bar {
+    padding-top: calc(var(--loa-phone-land-bar-pad-top) + var(--loa-top-edge));
+    padding-bottom: 2px;
+    font-size: 12px;
+  }
+  .loa-pwa-btn,
+  .loa-pwa-select {
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+  body.loa-phone .loa-pwa-bar .loa-pwa-btn {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+/* ---- Hide PC-only controls cleanly on the phone PWA (no empty menus, orphan separators, or gaps) ---- */
+
+/* Score Monitor */
+body.loa-web-pwa .score-mon .tools,
+body.loa-web-pwa .score-mon .score .cardname .acts:not(:has([data-act="openRouteMap"])),
+body.loa-web-pwa .score-mon .score .cardname .acts > :not([data-act="openRouteMap"]),
+body.loa-web-pwa .score-mon .need [data-act="focusApproval"],
+body.loa-web-pwa .score-mon .need [data-act="togglePause"],
+body.loa-web-pwa .score-mon .need [data-act="restartExtensionHost"],
+body.loa-web-pwa .score-mon .need [data-act="openExtensionsView"] {
+  display: none !important;
+}
+
+/* Score Sidebar: .sh header holds foldall only on phone, now moved into the top LoA bar */
+body.loa-web-pwa .score-side .sh,
+body.loa-web-pwa .score-side .sh [data-act="createCard"],
+body.loa-web-pwa .score-side .sh [data-act="openMonitor"],
+body.loa-web-pwa .score-side .sh [data-act="openSettings"],
+body.loa-web-pwa .score-side .sh [data-act="openOverflowMenu"],
+body.loa-web-pwa .score-side .sh [data-act="more"],
+body.loa-web-pwa .score-side .sh [data-act="say"],
+body.loa-web-pwa .score-side .sc .cardname .acts:not(:has([data-act="openRouteMap"])),
+body.loa-web-pwa .score-side .sc .cardname .acts > :not([data-act="openRouteMap"]),
+body.loa-web-pwa .score-side .drops,
+body.loa-web-pwa .score-side .sr .tl [data-act="sendmenu"],
+body.loa-web-pwa .score-side .sr .tl [data-act="cmenu"],
+body.loa-web-pwa .score-side .sr .tl [data-act="tmenu"],
+body.loa-web-pwa .score-side .sr .tl [data-act="rmenu"],
+body.loa-web-pwa .score-side .sr .tl:not(:has([data-act="openConversation"])),
+body.loa-web-pwa .score-side .sc .foot [data-act="note"],
+body.loa-web-pwa .score-side .sc .foot:not(:has(> :not([data-act="note"]))),
+body.loa-web-pwa .score-side .new,
+body.loa-web-pwa .score-side .readiness [data-act="openPythonSettings"],
+body.loa-web-pwa .score-side .readiness [data-act="runDoctor"],
+body.loa-web-pwa .score-side .readiness [data-act="applyHooks"],
+body.loa-web-pwa .score-side .readiness [data-act="installSkills"],
+body.loa-web-pwa .score-side .readiness [data-act="createCard"],
+body.loa-web-pwa .score-side .need [data-act="togglePause"],
+body.loa-web-pwa .score-side .need [data-act="restartExtensionHost"],
+body.loa-web-pwa .score-side .need [data-act="openExtensionsView"] {
+  display: none !important;
+}
+
+body.loa-web-pwa .score-side .sh {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  min-height: 28px;
+}
+
+/* Score Detail panels (Monitor & Sidebar) */
+body.loa-web-pwa .detail.d2 [data-act="openMember"],
+body.loa-web-pwa .detail.d2 [data-act="jump"],
+body.loa-web-pwa .detail.d2 [data-act="cmenu"],
+body.loa-web-pwa .detail.d2 [data-act="tmenu"],
+body.loa-web-pwa .detail.d2 [data-act="rmenu"],
+body.loa-web-pwa .detail.d2 [data-act="openTaskPermissions"],
+body.loa-web-pwa .detail.d2 [data-act="roundtableCopyCmd"],
+body.loa-web-pwa .detail.d2 [data-act="roundtableComment"],
+body.loa-web-pwa .detail.d2 [data-act="roundtableExtend"],
+body.loa-web-pwa .detail.d2 [data-act="roundtableStop"],
+body.loa-web-pwa .detail.d2 [data-act="roundtableDetach"],
+body.loa-web-pwa .detail.d2 .tl1 [data-act="openTask"],
+body.loa-web-pwa .detail.d2 [data-act="approve"],
+body.loa-web-pwa .detail.d2 [data-act="say"] {
+  display: none !important;
+}
+
+/* Score Staged & Receipt strips (keep summary text, hide PC-only edit/transfer buttons) */
+body.loa-web-pwa .staged [data-act="previewItem"],
+body.loa-web-pwa .staged [data-act="editItem"],
+body.loa-web-pwa .staged [data-act="unstageItem"],
+body.loa-web-pwa .staged [data-act="reconfirmBatch"],
+body.loa-web-pwa .staged [data-act="goToTarget"],
+body.loa-web-pwa .staged [data-act="unstageBatch"],
+body.loa-web-pwa .staged [data-act="viewReceipt"],
+body.loa-web-pwa .staged [data-act="copyReceipt"],
+body.loa-web-pwa .staged [data-act="reverifyReceipt"],
+body.loa-web-pwa .staged [data-act="dismissReceipt"],
+body.loa-web-pwa .staged [data-act="unstage"],
+body.loa-web-pwa .staged [data-act="say"] {
+  display: none !important;
+}
+
+/* Merged Monitor */
+body.loa-web-pwa .merged-mon .mon-head [data-act="openSidebar"],
+body.loa-web-pwa .merged-mon .mon-head [data-act="openSettings"],
+body.loa-web-pwa .merged-mon .sec-hint,
+body.loa-web-pwa .merged-mon [data-act="openMonitorDelegate"],
+body.loa-web-pwa .merged-mon [data-act="openRoundtableCreate"],
+body.loa-web-pwa .merged-mon [data-act="createCard"],
+body.loa-web-pwa .merged-mon [data-act="taskMenu"],
+body.loa-web-pwa .merged-mon .m-banner [data-act="togglePause"],
+body.loa-web-pwa .merged-mon .m-banner [data-act="restartExtensionHost"],
+body.loa-web-pwa .merged-mon .m-banner [data-act="openExtensionsView"] {
+  display: none !important;
+}
+
+/* Merged Sidebar */
+body.loa-web-pwa .merged-sb .sb-bar,
+body.loa-web-pwa .merged-sb .sb-dispatch,
+body.loa-web-pwa .merged-sb .sb-card-hdr [data-act="addToCard"],
+body.loa-web-pwa .merged-sb .sb-card-hdr [data-act="cardMenu"],
+body.loa-web-pwa .merged-sb .conv-l1 [data-act="rowMenu"],
+body.loa-web-pwa .merged-sb .conv-l2 .qs,
+body.loa-web-pwa .merged-sb .sb-task [data-act="taskMenu"],
+body.loa-web-pwa .merged-sb .sb-task [data-act="openTaskPermissions"],
+body.loa-web-pwa .merged-sb .sb-task [data-act="openSendToTask"],
+body.loa-web-pwa .merged-sb .sb-footer,
+body.loa-web-pwa .merged-sb .sb-empty-box .undeliv-acts,
+body.loa-web-pwa .merged-sb .sb-empty-box [data-act="createCard"],
+body.loa-web-pwa .merged-sb .sb-empty-box [data-act="openPythonSettings"],
+body.loa-web-pwa .merged-sb .m-banner [data-act="togglePause"],
+body.loa-web-pwa .merged-sb .m-banner [data-act="restartExtensionHost"],
+body.loa-web-pwa .merged-sb .m-banner [data-act="openExtensionsView"] {
+  display: none !important;
+}
+
+/* Merged Peek, Roundtable Detail & Staged/Receipt Strips */
+body.loa-web-pwa .loa-peek [data-act="focusConv"],
+body.loa-web-pwa .loa-peek [data-act="sendFromSource"],
+body.loa-web-pwa .loa-peek [data-act="openHandoffPicker"],
+body.loa-web-pwa .loa-peek [data-act="editSessionNote"],
+body.loa-web-pwa .loa-peek [data-act="locateTerminal"],
+body.loa-web-pwa .loa-peek [data-act="openTaskPermissions"],
+body.loa-web-pwa .loa-peek [data-act="openFollowUpModal"],
+body.loa-web-pwa .loa-peek [data-act="taskMenu"],
+body.loa-web-pwa .loa-peek .loa-peek-guard,
+body.loa-web-pwa .loa-rt-detail [data-act="roundtableCopyCmd"],
+body.loa-web-pwa .loa-rt-detail [data-act="roundtableComment"],
+body.loa-web-pwa .loa-rt-detail [data-act="roundtableExtend"],
+body.loa-web-pwa .loa-rt-detail [data-act="roundtableStop"],
+body.loa-web-pwa .loa-rt-detail [data-act="roundtableDetach"],
+body.loa-web-pwa .loa-rt-detail .loa-peek-acts:not(:has(button:not([data-act^="roundtable"]))),
+body.loa-web-pwa .undeliv-item [data-act="previewItem"],
+body.loa-web-pwa .undeliv-item [data-act="editItem"],
+body.loa-web-pwa .undeliv-item [data-act="unstageItem"],
+body.loa-web-pwa .undeliv-item [data-act="reconfirmBatch"],
+body.loa-web-pwa .undeliv-item [data-act="goToTarget"],
+body.loa-web-pwa .undeliv-item [data-act="unstageBatch"],
+body.loa-web-pwa .undeliv-item .undeliv-acts,
+body.loa-web-pwa .deliv-strip [data-act="viewReceipt"],
+body.loa-web-pwa .deliv-strip [data-act="copyReceipt"],
+body.loa-web-pwa .deliv-strip [data-act="reverifyReceipt"],
+body.loa-web-pwa .deliv-strip [data-act="dismissReceipt"],
+body.loa-web-pwa #loa-conv-overlay [data-act="openMember"] {
+  display: none !important;
+}
+
+/* Low load on phone/remote web: avoid continuous infinite CSS animations */
+body.loa-web-pwa .score-side .rm-phone-only,
+body.loa-web-pwa .merged-sb .sb-card-hdr .rm-phone-only {
+  display: inline-flex !important;
+  align-items: center;
+}
+
+body.loa-web-pwa .rm-card-entry {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--dim);
+  border-radius: 5px;
+}
+
+#loa-route-map-overlay {
+  position: fixed;
+  top: var(--loa-top-edge, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 260;
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+#loa-route-map-overlay[hidden] {
+  display: none !important;
+}
+
+.loa-rm-loading {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px 14px;
+  gap: 16px;
+}
+
+.loa-rm-loading-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.loa-rm-loading-back {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+}
+
+.loa-rm-loading-msg {
+  font-size: 13px;
+  color: var(--dim);
+  padding: 24px 8px;
+  text-align: center;
+}
+
+body.loa-web-pwa *,
+body.loa-web-pwa *::before,
+body.loa-web-pwa *::after {
+  animation: none !important;
+}

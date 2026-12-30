@@ -1,0 +1,75 @@
+export {
+  canonicalJson,
+  concatBytes,
+  constantTimeEqual,
+  fromBase64Url,
+  isoNow,
+  parseIsoMs,
+  readU32be,
+  toBase64Url,
+  u32be,
+  utf8Decode,
+  utf8Encode,
+  zeroize,
+} from "./encoding.mjs";
+
+export {
+  aeadDecrypt,
+  aeadEncrypt,
+  buildEnvelopeNonce,
+  computeConvKey,
+  computePageKey,
+  derivePairingKeys,
+  deriveRelayGate,
+  exportPcIdentityJwk,
+  exportPublicKeyRawB64,
+  exportSessionKeysRaw,
+  generateEphemeralEcdh,
+  generatePcIdentity,
+  generatePhoneIdentity,
+  getCrypto,
+  hmacSign,
+  hmacVerify,
+  importEcdhPublicRaw,
+  importEcdsaPublicRaw,
+  importPcIdentityJwk,
+  importSessionKeysRaw,
+  randomBytes,
+  randomId,
+  randomU32,
+  sha256,
+  signEcdsa,
+  verifyEcdsa,
+} from "./crypto.mjs";
+
+export {
+  createPairingOffer,
+  createRevocation,
+  DEFAULT_PAIRING_TTL_MS,
+  PAIRING_VERSION,
+  PairingError,
+  parsePairingQr,
+  pcCompletePairing,
+  phoneCompletePairing,
+  phoneStartPairing,
+  QR_URI_PREFIX,
+  verifyPairConfirmSignature,
+  verifyRevocation,
+} from "./pairing.mjs";
+
+export {
+  ChunkReassembler,
+  PageGuard,
+  ReceiptGuard,
+  ReplayWindow,
+  SnapshotGuard,
+  TransportError,
+} from "./replay.mjs";
+
+export {
+  DEFAULT_MAX_CHUNK_BYTES,
+  MAX_SEQ_PER_STREAM,
+  MESSAGE_TYPES,
+  TRANSPORT_VERSION,
+  TransportPeer,
+} from "./envelope.mjs";

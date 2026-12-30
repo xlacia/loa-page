@@ -1,4 +1,4 @@
-/* loa-build-id: loa-ab0fbc46e210 */
+/* loa-build-id: loa-ae9296e0ec88 */
 /* LordOfAgent Remote PWA Service Worker
  * Precaches the offline shell, shared /ui/ assets, and /transport/*.mjs.
  * Never caches /api/, /ws, /auth, /build-id.js, or any fake/fixture script.
@@ -25,10 +25,10 @@ var SHELL_ASSETS = [
   "./jsQR.js",
   "./boot.js",
   "./manifest.webmanifest",
-  "./icon-crown.svg",
-  "./icon-crown-180.png",
-  "./icon-crown-192.png",
-  "./icon-crown-512.png",
+  "./icon-knot.svg",
+  "./icon-knot-180.png",
+  "./icon-knot-192.png",
+  "./icon-knot-512.png",
   "./ui/score.css",
   "./ui/merged.css",
   "./ui/interaction.css",
@@ -211,8 +211,8 @@ self.addEventListener("push", function (event) {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: body,
-      icon: "./icon-crown-192.png",
-      badge: "./icon-crown-192.png",
+      icon: "./icon-knot-192.png",
+      badge: "./icon-knot-192.png",
       tag: tag,
       renotify: Boolean(payload.conv_key || payload.tag),
       data: {

@@ -8711,6 +8711,8 @@
     var conv = ensureConversationState(sk);
     conv.loadingInitial = false;
     conv.loadingOlder = false;
+    // The text on screen was just confirmed: an earlier failed read is over.
+    if (conv.orderedIds.length) conv.error = null;
     if (
       remoteState.activeView &&
       remoteState.activeView.kind === "conversation" &&
@@ -8841,7 +8843,11 @@
       bridge_offline: "电脑当前离线，暂时读不到更早的历史",
       page_too_large: "单轮内容超过中继上限，暂时无法直接加载",
     };
-    conv.error = errMap[msg.error] || "读取对话失败";
+    // A refresh cut off by a dropped connection says nothing about the text on screen;
+    // whether the PC is reachable is shown by the online state alone.
+    conv.offlineError = msg.error === "bridge_offline";
+    var isCutRefresh = conv.offlineError && conv.orderedIds.length > 0 && !(pending && pending.mode === "older");
+    if (!isCutRefresh) conv.error = errMap[msg.error] || "读取对话失败";
     renderActiveRemoteView();
     renderRemoteTopMeta(conv);
   }
@@ -9167,6 +9173,14 @@
       if ("built_at" in msg) remoteState.built_at = msg.built_at || null;
       if ("stale" in msg) remoteState.stale = Boolean(msg.stale);
       renderHostBanner();
+      if (remoteState.online && remoteState.activeView && remoteState.activeView.kind === "conversation") {
+        var backSk = remoteState.activeView.sessionKey;
+        var backConv = remoteState.conversations[backSk];
+        if (backConv && backConv.error && backConv.offlineError) {
+          backConv.error = null;
+          if (!backConv.orderedIds.length) requestConversationPage(backSk, { limit: 30, trigger: "refresh" });
+        }
+      }
       if (remoteState.activeView) {
         renderActiveRemoteView();
         // Auto-reload open conversation whenever snapshot advances epoch, turn_count, or completes a running turn!

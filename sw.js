@@ -1,4 +1,4 @@
-/* loa-build-id: loa-534c8a1e4a5a */
+/* loa-build-id: loa-ab0fbc46e210 */
 /* LordOfAgent Remote PWA Service Worker
  * Precaches the offline shell, shared /ui/ assets, and /transport/*.mjs.
  * Never caches /api/, /ws, /auth, /build-id.js, or any fake/fixture script.

@@ -2071,64 +2071,82 @@
       .join("");
 
     var body = "";
+    var isDerive = rt.kind === "derive";
     if (tab === "discussion") {
-      var props = Array.isArray(rt.propositions) ? rt.propositions : [];
-      var issues = Array.isArray(rt.issues) ? rt.issues : [];
-      body +=
-        '<div class="loa-peek-kv">' +
-        "<span>轮次 R" +
-        esc(rt.currentRound) +
-        "/" +
-        esc(rt.maxRounds) +
-        "</span>" +
-        "<span>已解决 " +
-        esc(rt.resolvedIssues || 0) +
-        "</span>" +
-        "<span>阻断 " +
-        esc(rt.openBlockers || 0) +
-        "</span>" +
-        "</div>";
-      if (issues.length > 0) {
+      if (isDerive) {
         body +=
-          '<div class="loa-rt-sublist">' +
-          issues
-            .slice(0, 6)
-            .map(function (is) {
-              return (
-                '<div class="loa-rt-row loa-selectable"><b>' +
-                esc(is.id || "") +
-                "</b> [" +
-                esc(is.status || "") +
-                "] " +
-                esc(is.summary || "") +
-                "</div>"
-              );
-            })
-            .join("") +
+          '<div class="loa-peek-kv">' +
+          "<span>轮次 R" +
+          esc(rt.currentRound) +
+          "/" +
+          esc(rt.maxRounds) +
+          "</span>" +
+          (rt.outcome === "explored" ? "<span>推导完成</span>" : "") +
+          "<span>候选 " +
+          esc(rt.candidatesCount || 0) +
+          " · 待测 " +
+          esc(rt.pendingTestsCount || 0) +
+          "</span>" +
           "</div>";
-      }
-      if (props.length > 0) {
+      } else {
+        var props = Array.isArray(rt.propositions) ? rt.propositions : [];
+        var issues = Array.isArray(rt.issues) ? rt.issues : [];
         body +=
-          '<div class="loa-rt-sublist">' +
-          props
-            .slice(0, 6)
-            .map(function (pr) {
-              return (
-                '<div class="loa-rt-row loa-selectable"><b>' +
-                esc(pr.id || "") +
-                " v" +
-                esc(pr.version || 1) +
-                "</b> " +
-                esc(pr.text || "") +
-                (pr.unanimous ? " ✓" : "") +
-                "</div>"
-              );
-            })
-            .join("") +
+          '<div class="loa-peek-kv">' +
+          "<span>轮次 R" +
+          esc(rt.currentRound) +
+          "/" +
+          esc(rt.maxRounds) +
+          "</span>" +
+          "<span>已解决 " +
+          esc(rt.resolvedIssues || 0) +
+          "</span>" +
+          "<span>阻断 " +
+          esc(rt.openBlockers || 0) +
+          "</span>" +
           "</div>";
-      }
-      if (issues.length === 0 && props.length === 0) {
-        body += '<p class="loa-peek-muted">暂无命题或议题记录。</p>';
+        if (issues.length > 0) {
+          body +=
+            '<div class="loa-rt-sublist">' +
+            issues
+              .slice(0, 6)
+              .map(function (is) {
+                return (
+                  '<div class="loa-rt-row loa-selectable"><b>' +
+                  esc(is.id || "") +
+                  "</b> [" +
+                  esc(is.status || "") +
+                  "] " +
+                  esc(is.summary || "") +
+                  "</div>"
+                );
+              })
+              .join("") +
+            "</div>";
+        }
+        if (props.length > 0) {
+          body +=
+            '<div class="loa-rt-sublist">' +
+            props
+              .slice(0, 6)
+              .map(function (pr) {
+                return (
+                  '<div class="loa-rt-row loa-selectable"><b>' +
+                  esc(pr.id || "") +
+                  " v" +
+                  esc(pr.version || 1) +
+                  "</b> " +
+                  esc(pr.text || "") +
+                  (pr.unanimous ? " ✓" : "") +
+                  "</div>"
+                );
+              })
+              .join("") +
+            "</div>";
+        }
+        if (issues.length === 0 && props.length === 0) {
+          body += '<p class="loa-peek-muted">暂无命题或议题记录。</p>';
+        }
       }
     } else if (tab === "evidence") {
       var evs = Array.isArray(rt.evidence) ? rt.evidence : [];
@@ -2939,6 +2957,7 @@
       })
       .join("");
 
+    var isDerive = rtState.kind === "derive";
     var reviewerCount = rtState.rows.length;
     var totalCount = reviewerCount + 1;
     var maxRounds = Math.max(1, Math.min(10, Number(rtState.maxRounds) || 3));
@@ -2956,20 +2975,24 @@
       '<label class="loa-field-lbl">轮数上限' +
       '<input type="number" min="1" max="10" class="loa-field" id="loaRtMaxRounds" data-rt-opt="maxRounds" value="' + maxRounds + '">' +
       "</label>" +
-      '<label class="loa-field-lbl">实验法定人数' +
-      '<select class="loa-field" id="loaRtQuorumMode" data-rt-opt="quorumMode">' +
-      '<option value="majority"' + (qMode === "majority" ? " selected" : "") + ">多数同意 (majority)</option>" +
-      '<option value="all_reviewers"' + (qMode === "all_reviewers" ? " selected" : "") + ">全体评审 (all_reviewers)</option>" +
-      '<option value="unanimous"' + (qMode === "unanimous" ? " selected" : "") + ">全员一致 (unanimous)</option>" +
-      '<option value="fixed"' + (qMode === "fixed" ? " selected" : "") + ">固定票数 (fixed)</option>" +
-      "</select></label>" +
-      (qMode === "fixed"
-        ? '<label class="loa-field-lbl">票数 K' +
-          '<input type="number" min="1" max="' + totalCount + '" class="loa-field" id="loaRtQuorumCount" data-rt-opt="quorumCount" value="' + qFixed + '">' +
-          "</label>"
+      (!isDerive
+        ? '<label class="loa-field-lbl">实验法定人数' +
+          '<select class="loa-field" id="loaRtQuorumMode" data-rt-opt="quorumMode">' +
+          '<option value="majority"' + (qMode === "majority" ? " selected" : "") + ">多数同意 (majority)</option>" +
+          '<option value="all_reviewers"' + (qMode === "all_reviewers" ? " selected" : "") + ">全体评审 (all_reviewers)</option>" +
+          '<option value="unanimous"' + (qMode === "unanimous" ? " selected" : "") + ">全员一致 (unanimous)</option>" +
+          '<option value="fixed"' + (qMode === "fixed" ? " selected" : "") + ">固定票数 (fixed)</option>" +
+          "</select></label>" +
+          (qMode === "fixed"
+            ? '<label class="loa-field-lbl">票数 K' +
+              '<input type="number" min="1" max="' + totalCount + '" class="loa-field" id="loaRtQuorumCount" data-rt-opt="quorumCount" value="' + qFixed + '">' +
+              "</label>"
+            : "")
         : "") +
       "</div>" +
-      '<div class="rt-quorum-desc">' + esc(qDesc) + "</div>" +
+      (isDerive
+        ? '<div class="rt-quorum-desc">推导模式：至少 1 位「新开」评审者；背景在第二轮起公开，实验无需法定人数。</div>'
+        : '<div class="rt-quorum-desc">' + esc(qDesc) + "</div>") +
       '<label class="rt-fresh-chk">' +
       '<input type="checkbox" id="loaRtFreshEach" data-rt-opt="freshEachRound"' + (rtState.freshEachRound ? " checked" : "") + ">" +
       "<span>每轮新开独立会话（不勾选则默认续用各成员自身会话，仅传新一轮增量材料）</span>" +
@@ -3007,6 +3030,7 @@
     var roster = getRoundtableLaunchRoster();
     var sessions = getRoundtableSessionCandidates(cardId);
     var dKey = "modal-rt:" + (cardId || "root");
+    var bgKey = "modal-rt-bg:" + (cardId || "root");
     var defTitle = sourceItem ? "复核：" + sourceItem.title : "";
     var defCharter = sourceItem
       ? "请独立复核「" + sourceItem.title + "」的结论、依据与潜在风险。"
@@ -3014,6 +3038,7 @@
     if (!ui.drafts[dKey] && defCharter) ui.drafts[dKey] = defCharter;
     var firstCanonical = (roster[0] && roster[0].canonical) || "codex";
     var rtDraft = {
+      kind: "review",
       roster: roster,
       sessions: sessions,
       nextRowId: 2,
@@ -3045,15 +3070,27 @@
         (sourceItem
           ? '<div class="loa-modal-origin">带入材料 · ' + esc(sourceItem.title) + "</div>"
           : "") +
+        '<div class="loa-field-lbl" style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px">' +
+        '<span>圆桌类型</span>' +
+        '<div class="rt-kind-seg" id="loaRtKindSeg" role="group" aria-label="圆桌类型">' +
+        '<button type="button" class="rt-seg-btn on" data-act="rtSetKind" data-kind="review">评审</button>' +
+        '<button type="button" class="rt-seg-btn" data-act="rtSetKind" data-kind="derive">推导</button>' +
+        "</div></div>" +
         '<label class="loa-field-lbl">圆桌标题' +
         '<input type="text" class="loa-field" id="loaRtTitle" value="' +
         esc(defTitle) +
         '" placeholder="例如：长久期利率债久期与凸性复核"></label>' +
-        '<label class="loa-field-lbl">议题 / Charter' +
+        '<label class="loa-field-lbl"><span id="loaRtCharterLbl">议题 / Charter</span>' +
         '<textarea class="loa-field" rows="3" id="loaRtCharter" data-draft-key="' +
         esc(dKey) +
         '" placeholder="说明待定决策、关键假设、主要证据与最强替代方案…">' +
         esc(ui.drafts[dKey] || "") +
+        "</textarea></label>" +
+        '<label class="loa-field-lbl" id="loaRtBgWrap" hidden>背景（第二轮才公开）' +
+        '<textarea class="loa-field" rows="3" id="loaRtBackground" data-draft-key="' +
+        esc(bgKey) +
+        '" placeholder="填写现有方法、已试路线与主持观点；第一轮对评审隐藏，第二轮起公开…">' +
+        esc(ui.drafts[bgKey] || "") +
         "</textarea></label>" +
         '<div id="loaRtDynamicArea">' +
         renderRoundtableCreateFormInner(rtDraft) +
@@ -5469,6 +5506,24 @@
       case "openRoundtableCreate":
         openRoundtableCreateModal(ds.cardId || "", null);
         return;
+      case "rtSetKind": {
+        if (!ui.activeModal || !ui.activeModal.rtDraft) return;
+        var nextKind = ds.kind === "derive" ? "derive" : "review";
+        ui.activeModal.rtDraft.kind = nextKind;
+        var kindSeg = document.getElementById("loaRtKindSeg");
+        if (kindSeg) {
+          var segBtns = kindSeg.querySelectorAll('[data-act="rtSetKind"]');
+          for (var sbi = 0; sbi < segBtns.length; sbi++) {
+            segBtns[sbi].classList.toggle("on", segBtns[sbi].getAttribute("data-kind") === nextKind);
+          }
+        }
+        var bgWrap = document.getElementById("loaRtBgWrap");
+        if (bgWrap) bgWrap.hidden = nextKind !== "derive";
+        var chLbl = document.getElementById("loaRtCharterLbl");
+        if (chLbl) chLbl.textContent = nextKind === "derive" ? "问题 / Problem" : "议题 / Charter";
+        refreshRoundtableCreateDynamicDom();
+        return;
+      }
       case "rtAddRow": {
         if (!ui.activeModal || !ui.activeModal.rtDraft) return;
         var rtD = ui.activeModal.rtDraft;
@@ -5532,8 +5587,11 @@
         var rTitle = (document.getElementById("loaRtTitle") || {}).value || "";
         var rCharter = (document.getElementById("loaRtCharter") || {}).value || "";
         var rtDraftSubmit = ui.activeModal && ui.activeModal.rtDraft;
+        var rKind = rtDraftSubmit && rtDraftSubmit.kind === "derive" ? "derive" : "review";
+        var rBackground = (document.getElementById("loaRtBackground") || {}).value || "";
         var rParts = [];
         var seenSess = {};
+        var hasNewReviewer = false;
         if (rtDraftSubmit && Array.isArray(rtDraftSubmit.rows)) {
           for (var ri = 0; ri < rtDraftSubmit.rows.length; ri++) {
             var rr = rtDraftSubmit.rows[ri];
@@ -5549,6 +5607,7 @@
               seenSess[rr.session] = true;
               rParts.push({ session: rr.session });
             } else if (rr.to && String(rr.to).trim()) {
+              hasNewReviewer = true;
               rParts.push({ to: String(rr.to).trim() });
             }
           }
@@ -5558,13 +5617,25 @@
             .split(/[,\s]+/)
             .map(function (x) { return x.trim(); })
             .filter(Boolean);
+          hasNewReviewer = rParts.length > 0;
         }
         if (!rTitle.trim() || !rCharter.trim() || rParts.length === 0) {
           showToast("请填写圆桌标题、议题和至少一位评审者", "warn");
           return;
         }
+        if (rKind === "derive") {
+          if (!rBackground.trim()) {
+            showToast("推导圆桌需填写背景（第二轮才公开）", "warn");
+            return;
+          }
+          if (!hasNewReviewer) {
+            showToast("推导圆桌至少需要一位新开评审者", "warn");
+            return;
+          }
+        }
         var rCardId = (ui.activeModal && ui.activeModal.cardId) || "";
         delete ui.drafts["modal-rt:" + (rCardId || "root")];
+        delete ui.drafts["modal-rt-bg:" + (rCardId || "root")];
         var postPayload = {
           type: "createRoundtable",
           cardId: rCardId || undefined,
@@ -5572,11 +5643,17 @@
           charterText: rCharter.trim(),
           participants: rParts,
         };
+        if (rKind === "derive") {
+          postPayload.kind = "derive";
+          postPayload.backgroundText = rBackground.trim();
+        }
         if (rtDraftSubmit) {
           postPayload.maxRounds = Math.max(1, Math.min(10, Number(rtDraftSubmit.maxRounds) || 3));
-          postPayload.quorumMode = rtDraftSubmit.quorumMode || "majority";
-          if (postPayload.quorumMode === "fixed") {
-            postPayload.quorumCount = Math.max(1, Number(rtDraftSubmit.quorumCount) || 1);
+          if (rKind !== "derive") {
+            postPayload.quorumMode = rtDraftSubmit.quorumMode || "majority";
+            if (postPayload.quorumMode === "fixed") {
+              postPayload.quorumCount = Math.max(1, Number(rtDraftSubmit.quorumCount) || 1);
+            }
           }
           if (rtDraftSubmit.freshEachRound) {
             postPayload.freshEachRound = true;
@@ -7121,6 +7198,13 @@
                     : "";
                 var h5Str =
                   q && typeof q.h5 === "number" ? "5h " + Math.round(q.h5) + "%" : "";
+                var fcHtml =
+                  (q && q.forecastText
+                    ? '<div class="loa-usage-fc" title="' + esc(q.forecastText) + '">' + esc(q.forecastText) + "</div>"
+                    : "") +
+                  (q && q.fastForecastText
+                    ? '<div class="loa-usage-fc is-fast" title="' + esc(q.fastForecastText) + '">' + esc(q.fastForecastText) + "</div>"
+                    : "");
                 return (
                   '<div class="loa-usage-card" data-cli="' + esc(q.cli || "claude") + '">' +
                     '<div class="loa-usage-top">' +
@@ -7129,6 +7213,7 @@
                     "</div>" +
                     (pct !== null
                       ? '<div class="loa-usage-bar"><i style="width:' + pct + '%"></i></div>' +
+                        fcHtml +
                         '<div class="loa-usage-sub"><span>' + esc(leftStr) + "</span><span>" + esc(h5Str) + "</span></div>"
                       : "") +
                   "</div>"

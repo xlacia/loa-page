@@ -1408,6 +1408,34 @@
 
   /* -------------------- Roundtables & Seats & Braids -------------------- */
 
+  var RT_OUTCOME_LABELS = {
+    explored: "推导完成",
+    evidence_needed: "待补充证据",
+    budget_reached: "达到上限",
+    stopped_by_user: "已手动停止",
+    incomplete: "未完成",
+  };
+
+  function rtKind(r) {
+    return r && r.kind === "derive" ? "derive" : "review";
+  }
+
+  function rtKindTag(r) {
+    var isDerive = rtKind(r) === "derive";
+    return '<span class="rt-kind-tag" data-rt-kind="' + (isDerive ? "derive" : "review") + '">' + (isDerive ? "推导" : "评审") + "</span>";
+  }
+
+  function rtDeriveCounts(r) {
+    var cand = Math.max(0, Number(r && r.candidatesCount) || 0);
+    var pending = Math.max(0, Number(r && r.pendingTestsCount) || 0);
+    return "候选 " + cand + " · 待测 " + pending;
+  }
+
+  function rtOutcomeText(r) {
+    var o = r && r.outcome ? String(r.outcome) : "";
+    return RT_OUTCOME_LABELS[o] || (rtKind(r) === "derive" ? "已结束" : "达成一致");
+  }
+
   function rtPhase(n) {
     if (!n) return "准备议题";
     return "第 " + n.n + " 轮 · " + (n.n === 1 ? "独立作答" : "交叉复核");
@@ -1419,6 +1447,7 @@
 
   function renderSeats(r, z, nowSec) {
     var q = rtAt(r, nowSec);
+    var isDerive = rtKind(r) === "derive";
     var big = z >= 52;
     var seats = q.seats || [];
     var m = Math.max(1, seats.length);
@@ -1447,7 +1476,7 @@
     }).join("");
 
     var mid = q.over
-      ? q.odd
+      ? !isDerive && q.odd
         ? "<b>" + q.odd + "</b>" + (big ? "<small>项保留</small>" : "")
         : '<svg class="ok" viewBox="0 0 12 12"><path d="M2 6.4l2.8 2.8L10 3.4"/></svg>'
       : q.n
@@ -1458,7 +1487,7 @@
     var seatsHtml = seats.map(function (seat, i) {
       var p = pointAt(degOf(i), R);
       var on = q.doneSeat(seat);
-      var kept = q.keepSeat(seat);
+      var kept = isDerive ? false : q.keepSeat(seat);
       var origNote =
         seat.originMode === "copy" ? "（分支）" : seat.originMode === "continued" ? "（续用）" : "";
       var namePart =
@@ -1467,7 +1496,7 @@
           : (CLI_LABELS[seat.cli] || seat.cli);
       var tip =
         namePart + origNote + "：" +
-        (q.over ? (kept ? "保留意见" : "同意") : on ? "已提交" : "作答中");
+        (q.over ? (isDerive ? "已提交" : kept ? "保留意见" : "同意") : on ? "已提交" : "作答中");
       return (
         '<span class="seat ' + (on ? "" : "off") + '" data-cli="' + seat.cli +
         '" style="left:' + p[0].toFixed(1) + "%;top:" + p[1].toFixed(1) + '%" title="' + escapeHtml(tip) + '">' +
@@ -1479,8 +1508,10 @@
     }).join("");
 
     var aria = q.over
-      ? m + " 人圆桌，" + (q.odd ? q.odd + " 项保留" : "达成一致")
-      : m + " 人圆桌，" + rtPhase(q.n) + "，" + (m - q.waitSeats.length) + "/" + m + " 已提交";
+      ? isDerive
+        ? m + " 人推导圆桌，" + (r.outcome === "explored" ? "推导完成，" : "") + rtDeriveCounts(r)
+        : m + " 人圆桌，" + (q.odd ? q.odd + " 项保留" : "达成一致")
+      : m + " 人" + (isDerive ? "推导" : "") + "圆桌，" + rtPhase(q.n) + "，" + (m - q.waitSeats.length) + "/" + m + " 已提交";
 
     return (
       '<span class="seats ' + (q.over ? "over" : "going") + '" data-n="' + m + '" style="--z:' + z + 'px" role="img" aria-label="' +
@@ -1505,6 +1536,22 @@
 
   function rtLineSummary(r, nowSec) {
     var q = rtAt(r, nowSec);
+    var isDerive = rtKind(r) === "derive";
+    if (isDerive) {
+      var counts = rtDeriveCounts(r);
+      if (q.over) {
+        if (r.unclosed) return (r.rounds ? r.rounds.length : 0) + " 轮 · 未收尾 · " + counts;
+        return (r.rounds ? r.rounds.length : 0) + " 轮 · " + escapeHtml(rtOutcomeText(r)) + " · " + counts;
+      }
+      if (!q.n) return "准备议题 · " + counts;
+      var dm = q.seats.length;
+      return (
+        rtPhase(q.n) + " · " + counts + " · " +
+        (q.all
+          ? "汇总中"
+          : (dm - q.waitSeats.length) + "/" + dm + " 已提交，等 " + formatWaitSeatsInline(q.waitSeats))
+      );
+    }
     if (q.over) {
       if (r.unclosed) return (r.rounds ? r.rounds.length : 0) + " 轮 · 未收尾";
       return (r.rounds ? r.rounds.length : 0) + " 轮 · " + (q.odd ? '<span class="late">' + q.odd + " 项保留</span>" : "达成一致");
@@ -1931,7 +1978,13 @@
         h += timelineLine(0, '<span class="soft">准备议题</span>');
       }
 
-      if (q.over) {
+      if (rtKind(effectiveR) === "derive") {
+        h +=
+          '<div class="crew"><div class="cap">' +
+          (q.over && effectiveR.outcome === "explored" ? "推导完成 · " : "") +
+          rtDeriveCounts(effectiveR) +
+          "</div></div>";
+      } else if (q.over) {
         var pts = Array.isArray(effectiveR.pts) ? effectiveR.pts : [];
         var lastRnd = rounds.length ? rounds[rounds.length - 1] : null;
         var lastWhy = (lastRnd && lastRnd.why) || {};
@@ -2379,8 +2432,10 @@
         '" data-item="rt:' + escapeHtml(r.r.id) + '" data-drop-action="roundtable" data-rt-id="' + escapeHtml(r.r.id) +
         '" data-card-id="' + escapeHtml(r.r.card || "") + '" title="' + escapeHtml(r.r.title) + '">' +
         renderSeats(r.r, rtSize, T) +
-        '<div class="tx"><span class="t">' + escapeHtml(rtName(r.r)) + '</span><span class="s">' +
-        (rtLive(r.r, T) ? rtWaitSummary(r.r, T) : rtLineSummary(r.r, T)) + "</span></div></div>"
+        '<div class="tx"><span class="t">' + rtKindTag(r.r) + escapeHtml(rtName(r.r)) + '</span><span class="s">' +
+        (rtLive(r.r, T)
+          ? (rtKind(r.r) === "derive" ? rtDeriveCounts(r.r) + " · " : "") + rtWaitSummary(r.r, T)
+          : rtLineSummary(r.r, T)) + "</span></div></div>"
       );
     }
     if (r.owner && r.owner.key) {
@@ -2432,6 +2487,30 @@
     return Math.floor(diffSec / 3600) + " 小时前";
   }
 
+  function formatWeeklyRunoutFallback(outSec, nowSec) {
+    var exMs = outSec * 1000;
+    var nowMs = nowSec * 1000;
+    if (exMs - nowMs > 24 * 3600000) {
+      var dFar = new Date(exMs);
+      return "预计 " + (dFar.getMonth() + 1) + "." + dFar.getDate() + " 用完";
+    }
+    var exDate = new Date(exMs);
+    var rounded = new Date(exMs);
+    var mins = exDate.getMinutes();
+    rounded.setMinutes(0, 0, 0);
+    if (mins >= 30) rounded.setHours(rounded.getHours() + 1);
+    while (rounded.getTime() <= nowMs) rounded.setHours(rounded.getHours() + 1);
+    var nowDate = new Date(nowMs);
+    var dayDiff = Math.floor(
+      (Date.UTC(rounded.getFullYear(), rounded.getMonth(), rounded.getDate()) -
+        Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())) /
+        86400000
+    );
+    if (dayDiff === 0) return "预计今日 " + rounded.getHours() + " 点用完";
+    if (dayDiff === 1) return "预计明日 " + rounded.getHours() + " 点用完";
+    return "预计 " + (rounded.getMonth() + 1) + "." + rounded.getDate() + " 用完";
+  }
+
   function renderQuotaStrip(prepared) {
     var m = prepared.model;
     var list = prepared.quota || [];
@@ -2456,10 +2535,15 @@
         // Same pace as the dashed line (average since the last reset), so text and meter can never disagree.
         var proj = Math.min(100, (q.used / el) * 100);
         var out = q.used > el ? dataNow + (100 - q.used) / (q.used / (7 * DAY_SEC - left)) : 0;
+        var hasModelForecast = Object.prototype.hasOwnProperty.call(q, "forecastText");
+        var mainForecast = hasModelForecast
+          ? (q.forecastText ? String(q.forecastText) : "")
+          : (out ? formatWeeklyRunoutFallback(out, dataNow) : "");
+        var fastForecast = q.fastForecastText ? String(q.fastForecastText) : "";
         var lf = formatQuotaLeft(left);
         var usedPct = Math.round(q.used);
         return (
-          '<div class="q" data-cli="' + escapeHtml(q.cli) + '">' +
+          '<div class="q' + (fastForecast ? " has-fast" : "") + '" data-cli="' + escapeHtml(q.cli) + '">' +
           '<div class="top"><b>' + renderLogo(q.cli, 14) + " " + escapeHtml(q.name) +
           ' <span class="soft" style="font-weight:400">7d</span></b><span class="num"><strong>' + usedPct + "%</strong></span></div>" +
           '<div class="meter" role="img" aria-label="已用 ' + usedPct + "%，周期已过 " + Math.round(el) +
@@ -2469,10 +2553,13 @@
           '<i style="width:' + q.used + '%"></i>' +
           '<u style="left:' + el + '%"></u>' +
           '<em style="left:' + q.used + '%"></em></div>' +
-          '<div class="say"><span class="' + (out ? "late" : "") + '" title="' +
-          (out ? "预计 " + formatMD(out) + " " + formatHM(out) + " 用完" : "") + '">' +
-          (out ? formatQuotaLeft(out - dataNow) + "后用完" : "用量安全") +
+          '<div class="say"><span class="' + (mainForecast ? "late" : "") + '" title="' +
+          (mainForecast ? escapeHtml(mainForecast) : "") + '">' +
+          (mainForecast ? escapeHtml(mainForecast) : "用量安全") +
           '</span><span class="num">剩 ' + lf + "</span></div>" +
+          (fastForecast
+            ? '<div class="say fast" title="' + escapeHtml(fastForecast) + '">' + escapeHtml(fastForecast) + "</div>"
+            : "") +
           '<div class="say dim"><span class="num">日均可用 ' + ((100 - q.used) / days).toFixed(1) + "%</span>" +
           (q.h5 != null && q.h5r && q.h5r > dataNow
             ? '<span class="num" title="' + formatHM(q.h5r) + ' 重置">5h ' + Math.round(q.h5) + "%</span>"
@@ -3337,7 +3424,7 @@
           '" data-item="rt:' + escapeHtml(r.id) + '" data-drop-action="roundtable" data-rt-id="' + escapeHtml(r.id) +
           '" data-card-id="' + escapeHtml(c.id) + '" title="' + escapeHtml(r.title) + ' · 单击详情，双击展开评审">' +
           renderSeats(r, live ? 62 : 42, T) +
-          '<span class="grow"><span class="t">' + escapeHtml(rtName(r)) + '</span><span class="s">' + rtLineSummary(r, T) + "</span></span>" +
+          '<span class="grow"><span class="t">' + rtKindTag(r) + escapeHtml(rtName(r)) + '</span><span class="s">' + rtLineSummary(r, T) + "</span></span>" +
           reviewerToggle(r, st) +
           '<span class="tl">' + renderIconButton("more", "圆桌操作", "rmenu", r.id, "", 'data-rt-id="' + escapeHtml(r.id) + '"') + "</span></div>" +
           renderReviewers(r, st, T) +
@@ -3370,10 +3457,18 @@
           var live = rtLive(r, T);
           var q = rtAt(r, T);
           var isInNear = near.indexOf(r) >= 0;
+          var isDerive = rtKind(r) === "derive";
+          var tailTxt = isDerive
+            ? (live
+                ? rtDeriveCounts(r)
+                : r.unclosed
+                ? "未收尾 · " + rtDeriveCounts(r)
+                : rtOutcomeText(r) + " · " + rtDeriveCounts(r))
+            : (live ? "讨论中" : r.unclosed ? "未收尾" : q.odd ? q.odd + " 项保留" : "达成一致");
           return (
             '<button class="line1 rtl" data-act="rt" data-id="' + escapeHtml(r.id) + '" data-item="rt:' + escapeHtml(r.id) + '">' +
-            renderSeats(r, 26, T) + '<span class="grow cut">' + escapeHtml(rtName(r)) + '</span><span class="soft">' +
-            (live ? "讨论中" : r.unclosed ? "未收尾" : q.odd ? q.odd + " 项保留" : "达成一致") + "</span>" + reviewerToggle(r, st) + "</button>" +
+            renderSeats(r, 26, T) + '<span class="grow cut">' + rtKindTag(r) + escapeHtml(rtName(r)) + '</span><span class="soft">' +
+            escapeHtml(tailTxt) + "</span>" + reviewerToggle(r, st) + "</button>" +
             (isInNear ? "" : renderReviewers(r, st, T)) +
             (isInNear || st.open !== "side " + r.id ? "" : renderDetailHtml(r.id, prepared, T, st))
           );

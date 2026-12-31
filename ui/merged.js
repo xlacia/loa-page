@@ -523,6 +523,7 @@
         ? Math.max(0, Math.min(100, win.elapsedPercent))
         : null;
     var forecast = win && win.forecastText ? String(win.forecastText) : "";
+    var fastForecast = win && win.fastForecastText ? String(win.fastForecastText) : "";
     return (
       '<div class="q-bar-item">' +
       '<div class="q-bar-top"><span>' +
@@ -537,7 +538,14 @@
       (elapsed !== null ? '<b class="q-elapsed" style="left:' + elapsed + '%"></b>' : "") +
       "</div>" +
       (forecast
-        ? '<div class="q-forecast cut" title="' + esc(forecast) + '">' + esc(forecast) + "</div>"
+        ? '<div class="q-forecast" title="' + esc(forecast) + '">' + esc(forecast) + "</div>"
+        : "") +
+      (fastForecast
+        ? '<div class="q-forecast q-forecast-fast" title="' +
+          esc(fastForecast) +
+          '">' +
+          esc(fastForecast) +
+          "</div>"
         : "") +
       "</div>"
     );
@@ -557,10 +565,18 @@
                   m.roundtableUi &&
                   Array.isArray(m.roundtableUi.expandedIds) &&
                   m.roundtableUi.expandedIds.indexOf(rt.roundtableId) >= 0;
+                var isDerive = rt.kind === "derive";
+                var kindTag =
+                  '<span class="rt-kind-tag" data-rt-kind="' +
+                  (isDerive ? "derive" : "review") +
+                  '">' +
+                  (isDerive ? "推导" : "评审") +
+                  "</span>";
                 var dotCls =
-                  rt.outcome === "agreed" || rt.outcome === "action_agreed"
+                  rt.outcome === "agreed" || rt.outcome === "action_agreed" || rt.outcome === "explored"
                     ? "agreed"
                     : "budget_reached";
+                var stText = rt.outcome === "explored" ? "推导完成" : rt.statusLabel;
                 return (
                   '<div class="rt-item" data-patch-key="m-rt:' +
                   esc(rt.roundtableId) +
@@ -574,11 +590,20 @@
                   dotCls +
                   '"></i>' +
                   '<span class="rt-title cut">' +
+                  kindTag +
                   esc(rt.title) +
                   "</span>" +
                   '<span class="rt-meta"><span>' +
-                  esc(rt.statusLabel) +
-                  "</span><span class='mono'>R" +
+                  esc(stText) +
+                  "</span>" +
+                  (isDerive
+                    ? "<span>候选 " +
+                      esc(rt.candidatesCount || 0) +
+                      " · 待测 " +
+                      esc(rt.pendingTestsCount || 0) +
+                      "</span>"
+                    : "") +
+                  "<span class='mono'>R" +
                   esc(rt.currentRound) +
                   "/" +
                   esc(rt.maxRounds) +
@@ -1588,6 +1613,20 @@
                     ? card.roundtables
                         .map(function (rt) {
                           var exp = ctx.openPeekId === "rt:" + rt.roundtableId;
+                          var isDerive = rt.kind === "derive";
+                          var kindTag =
+                            '<span class="rt-kind-tag" data-rt-kind="' +
+                            (isDerive ? "derive" : "review") +
+                            '">' +
+                            (isDerive ? "推导" : "评审") +
+                            "</span>";
+                          var metaBits = [];
+                          if (rt.unclosed) metaBits.push("未收尾");
+                          if (isDerive) {
+                            if (rt.outcome === "explored") metaBits.push("推导完成");
+                            metaBits.push("候选 " + (rt.candidatesCount || 0) + " · 待测 " + (rt.pendingTestsCount || 0));
+                          }
+                          metaBits.push("R" + rt.currentRound + "/" + rt.maxRounds);
                           return (
                             '<button type="button" class="rt-line" title="单击详情，双击展开评审" data-act="rt" data-item="rt:' +
                             esc(rt.roundtableId) + '" data-rt-id="' +
@@ -1595,13 +1634,10 @@
                             '" data-drop-action="roundtable" data-card-id="' +
                             esc(card.cardId) +
                             '"><span class="rt-title cut">' +
+                            kindTag +
                             esc(rt.title) +
                             '</span><span class="rt-meta">' +
-                            (rt.unclosed ? "未收尾 · " : "") +
-                            "R" +
-                            esc(rt.currentRound) +
-                            "/" +
-                            esc(rt.maxRounds) +
+                            esc(metaBits.join(" · ")) +
                             "</span>" + (ctx.reviewersHtml ? ctx.reviewersHtml(rt.roundtableId, true) : "") + "</button>" +
                             (ctx.reviewersHtml ? ctx.reviewersHtml(rt.roundtableId, false, cliBadge) : "") +
                             (exp ? '<div class="loa-peek">' + ctx.renderRoundtablesHtml(rt, m.roundtableUi) + "</div>" : "")

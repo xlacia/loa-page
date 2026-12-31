@@ -379,9 +379,13 @@ button {
 
 .quota {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
   padding: 4px 16px 14px;
+}
+
+.q {
+  min-width: 0;
 }
 
 .quota-empty {
@@ -471,10 +475,32 @@ button {
   font-size: 12px;
   color: var(--soft);
   white-space: nowrap;
+  min-width: 0;
+}
+
+.say > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.say > span:last-child:not(:first-child) {
+  flex: none;
 }
 
 .say.dim {
   color: var(--dim);
+}
+
+.say.fast {
+  display: block;
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  margin-top: 1px;
 }
 
 .slim .quota {
@@ -484,13 +510,22 @@ button {
 
 .slim .q {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: 92px minmax(0, 1fr);
   column-gap: 12px;
 }
 
 .slim .q .top {
   grid-row: 1 / 4;
   display: block;
+}
+
+.slim .q.has-fast .top {
+  grid-row: 1 / 5;
+}
+
+.slim .q > .meter,
+.slim .q > .say {
+  grid-column: 2;
 }
 
 .slim .q .top b {

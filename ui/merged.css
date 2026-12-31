@@ -291,7 +291,7 @@ svg { flex: none; display: block; }
 }
 .q-id { display: inline-flex; align-items: center; gap: 6px; width: 82px; flex: none; }
 .q-name { font-size: 12px; font-weight: 600; }
-.q-bars { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.q-bars { flex: 1 1 auto; display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .q-bar-item { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .q-bar-top { display: flex; align-items: baseline; gap: 4px; font-size: 11px; }
 .q-bar-top span { color: var(--muted); }
@@ -300,7 +300,8 @@ svg { flex: none; display: block; }
 .q-track { position: relative; height: 5px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
 .q-fill { height: 100%; background: var(--cli-c); border-radius: 2px; }
 .q-elapsed { position: absolute; top: -2px; height: 9px; width: 1.5px; background: var(--fg); }
-.q-forecast { font-size: 11px; color: var(--amber); margin-top: 2px; line-height: 1.25; }
+.q-forecast { font-size: 11px; color: var(--amber); margin-top: 2px; line-height: 1.25; overflow-wrap: anywhere; }
+.q-forecast-fast { color: var(--muted); margin-top: 0; }
 .q-cr, .q-empty { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .q-age { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; flex: none; padding: 1px 5px; border-radius: 3px; }
 .q-age.is-stale { color: var(--amber); background: var(--amber-soft); font-weight: 600; }

@@ -593,7 +593,7 @@
 
   function anchorChangesToRows(rmap, phases) {
     var changes = Array.isArray(rmap.changes) ? rmap.changes : [];
-    var open = changes.filter(function (c) { return c && c.id && OPEN_CHANGE_STATUSES[c.status]; });
+    var open = changes.filter(function (c) { return c && c.id && OPEN_CHANGE_STATUSES[c.status] && !(rmap.hidden_change_ids || []).includes(c.id); });
     var closed = changes.filter(function (c) { return c && c.id && !OPEN_CHANGE_STATUSES[c.status]; });
     var openById = {};
     open.forEach(function (c) { openById[c.id] = c; });
@@ -653,26 +653,12 @@
     var options = Object.assign({ readOnly: false, isPhone: false }, opts || {});
     var state = {
       payload: initialPayload || {},
-      selChange: null,
-      selItem: null,
-      listRow: null,
-      askAdopt: null,
-      adopting: false,
-      adoptError: "",
-      foldClosed: false,
-      dismissedFinId: "",
-      editingFixed: false,
-      fixedDraft: [],
-      fixedSaving: false,
-      fixedError: "",
-      editingBranch: false,
-      branchDraft: "",
-      branchSaving: false,
-      branchError: "",
-      reviewBusy: false,
-      reviewError: "",
-      fetchedFigs: {},
-      figureBlobUris: {},
+      selChange: null, selItem: null, listRow: null,
+      askAdopt: null, askUndo: null, adopting: false, adoptError: "",
+      foldClosed: false, openHidden: false, expandedNotes: {}, expandedIssues: false, dismissedFinId: "",
+      editingFixed: false, fixedDraft: [], fixedSaving: false, fixedError: "",
+      editingBranch: false, branchDraft: "", branchSaving: false, branchError: "",
+      reviewBusy: false, reviewError: "", fetchedFigs: {}, figureBlobUris: {},
     };
 
     var shell = document.createElement("div");
@@ -742,7 +728,7 @@
       var icon = changeStatusIcon(cls);
       var lbl = changeRightLabel(ch, cls);
       var on = state.selChange === ch.id ? " on" : "";
-      var kid = isKid ? " kid" : "";
+      var kid = (isKid ? " kid" : "") + (lbl.length > 6 ? " summary" : "");
       var retestHtml = ch.needs_retest ? '<span class="rm-w">对照已换，数字要重测</span>' : "";
       return (
         '<button type="button" class="rm-c ' + cls + kid + on + '" data-a="sel-ch" data-k="' + esc(ch.id) + '">' +
@@ -780,8 +766,8 @@
       }
 
       if (!isIdeal && ip && ip.ideal_map_id) {
-        var rem = Number(ip.remaining_steps || 0);
-        var gapTxt = rem > 0 ? ("离理想还差 " + rem + " 步 ›") : "理想图已全部达成 ›";
+        var gapTxt = ip.total_steps ? ("已确认 " + Number(ip.done_steps || 0) + " / " + Number(ip.total_steps) + " 步 ›") : "查看理想图 ›";
+        if (ip.unmatched && ip.unmatched.length) gapTxt = ip.unmatched.length + " 条目标待核对 ›";
         parts.push('<button type="button" class="rm-gap" data-a="tab" data-k="' + esc(ip.ideal_map_id) + '">' + esc(gapTxt) + "</button>");
       }
       if (!options.isPhone && typeof options.onRefresh === "function") {
@@ -799,10 +785,10 @@
 
       var fixed = Array.isArray(p.fixed) ? p.fixed : (rmap && Array.isArray(rmap.fixed) ? rmap.fixed : []);
       var preBody = fixed.length
-        ? fixed.map(function (ln, idx) { return "　" + (idx + 1) + " " + renderMathHtml(ln); }).join("")
-        : "　暂未设置";
+        ? '<ol>' + fixed.map(function (ln) { return "<li>" + renderMathHtml(ln) + "</li>"; }).join("") + "</ol>"
+        : "";
       var editFixedBtn = (!options.readOnly && typeof options.onSaveFixed === "function")
-        ? '<button type="button" class="rm-inline-link" data-a="edit-fixed">' + (state.editingFixed ? "收起" : "编辑") + "</button>"
+          ? '<button type="button" class="rm-inline-link" data-a="edit-fixed">' + (state.editingFixed ? "收起" : "编辑前提") + "</button>"
         : "";
 
       var branchHtml = "";
@@ -851,16 +837,13 @@
           "</div></div>";
       }
 
-      return (
-        '<div class="rm-title-row"><h1>' + renderMathHtml(titleStr) + "</h1>" +
-        (caseStr ? '<span class="rm-case">' + esc(caseStr) + "</span>" : "") +
-        "</div>" +
-        '<div class="rm-meta-bar">' +
-        '<p class="rm-pre"><b>前提</b>' + preBody + editFixedBtn + "</p>" +
-        branchHtml +
-        "</div>" +
-        editorHtml
-      );
+      var open = state.expandedNotes[currentMapId()] || false;
+      var label = (caseStr ? "工况 · " : "") + "固定前提 " + fixed.length;
+      return '<div class="rm-title-row"><h1>' + renderMathHtml(titleStr) + "</h1></div>" +
+        '<div class="rm-meta-bar"><button class="rm-meta-toggle" type="button" data-a="notes" aria-expanded="' + open + '">' +
+        (open ? "▾ " : "▸ ") + label + "</button>" + editFixedBtn + branchHtml + "</div>" +
+        (open ? '<div class="rm-pre">' + (caseStr ? '<p class="rm-case">' + esc(caseStr) + "</p>" : "") +
+        (preBody || "暂无固定前提") + "</div>" : "") + editorHtml;
     }
 
     function renderPendingReviewStrip() {
@@ -912,6 +895,15 @@
         );
       }
       var labels = ["已采纳", "改写主干", "跑对照", "推送 " + br];
+      var undo = rmap.undo_adoption, action = "";
+      if (!undo && adp.stage === "已采纳" && adp.map_revision_after) action = '<span class="rm-strip-note">采纳后主线已有改动，暂不能撤回。</span>';
+      if (undo && typeof options.onAdoptChange === "function") {
+        action = state.askUndo === undo.ref
+          ? '<div class="rm-strip-note">撤回「' + esc(undo.names.join(" ＋ ")) + '」？恢复上次采纳前的图和候选，保留历史，不操作代码。</div>' +
+            '<button class="rm-btn" data-a="undo-yes"' + (state.adopting ? " disabled" : "") + '>确认撤回</button> <button class="rm-btn soft" data-a="undo-no">取消</button>' +
+            (state.adoptError ? '<p class="rm-warn">' + esc(state.adoptError) + '</p>' : "")
+          : '<button class="rm-btn soft" data-a="undo-ask">撤回上次采纳</button>';
+      }
       var curIdx = STAGE_ORDER.indexOf(String(adp.stage || "已采纳"));
       if (curIdx < 0) curIdx = 0;
       var stepsHtml = labels
@@ -923,7 +915,7 @@
         .join("");
       return (
         '<div class="rm-strip">' +
-        "<b>" + esc(names) + "：代码待换</b>" +
+        '<div class="rm-strip-head"><b>' + esc(names) + "：代码待换</b>" + action + "</div>" +
         '<div class="rm-st">' + stepsHtml + "</div>" +
         saidHtml +
         '<div class="rm-strip-note">图上的新数字暂时标为「采纳依据」，对照通过后换成「主干实测」。软件只记录走到哪一步，不给主对话发消息。</div>' +
@@ -1236,8 +1228,9 @@
         var stSub = st.subtitle || st.note || "";
 
         html.push(
-          '<div class="rm-phase"><b>' + renderMathHtml(st.name || st.id) +
-          (stTimeStr ? " " + esc(stTimeStr) : "") + "</b>" +
+          '<div class="rm-phase" tabindex="-1" role="heading" aria-level="2" aria-label="' + esc([st.name || st.id, stTimeStr, expandPlaceholders(stSub, nums)].filter(Boolean).join(" ")) +
+          '" data-phase="' + phIdx + '"><i class="rm-no">' + String(phIdx + 1).padStart(2, "0") + '</i><b>' + renderMathHtml(st.name || st.id) +
+          "</b>" + (stTimeStr ? '<strong>' + esc(stTimeStr) + "</strong>" : "") +
           (stSub ? "<span>" + esc(expandPlaceholders(stSub, nums)) + "</span>" : "") +
           "</div>"
         );
@@ -1310,10 +1303,19 @@
       }
 
       html.push("</div>");
-      return { html: html.join(""), anchored: anchored };
+      var nav = built.phases.map(function (ph, i) {
+        return '<button type="button" data-a="phase" data-k="' + i + '"><i class="rm-no">' +
+          String(i + 1).padStart(2, "0") + '</i>' + renderMathHtml(ph.stage.name || ph.stage.id) + '</button>';
+      }).join("");
+      var ready = anchored.open.filter(function (ch) { return changeStatusClass(ch) === "pass"; });
+      var overview = '<nav class="rm-index" aria-label="定位阶段">' + nav + '</nav>' +
+        (ready.length ? '<div class="rm-decide"><b>等你采纳 · ' + ready.length + '</b>' +
+         ready.map(function (ch) { return '<button type="button" data-a="locate" data-k="' + esc(ch.id) + '">' +
+           renderMathHtml(ch.name || ch.id) + ' ↗</button>'; }).join("") + '</div>' : "");
+      return { html: html.join(""), anchored: anchored, overview: overview };
     }
 
-    function renderPanel(rmap, anchored) {
+    function renderPanel(rmap, anchored, overview) {
       var nums = (rmap && rmap.numbers) || {};
       var basis = (rmap && rmap.basis_numbers) || {};
       var checks = (state.payload && (state.payload.number_checks || state.payload.source_checks)) || {};
@@ -1351,7 +1353,13 @@
           if (why.change) dlRows.push("<dt>变化</dt><dd>" + renderMathHtml(expandPlaceholders(why.change, nums)) + "</dd>");
           if (ch.pass) dlRows.push("<dt>标准</dt><dd>" + renderMathHtml(expandPlaceholders(ch.pass, nums)) + "</dd>");
           if (Array.isArray(ch.serves) && ch.serves.length) {
-            dlRows.push("<dt>推进</dt><dd>" + esc(ch.serves.join("、")) + "</dd>");
+            var progress = state.payload.ideal_progress || {};
+            var targets = ch.serves.map(function (ref) {
+              var step = (progress.steps || []).find(function (s) { return s.id === ref; });
+              if (step) return step.name;
+              return ref + (progress.step_status && !Object.prototype.hasOwnProperty.call(progress.step_status, ref) ? "（未匹配）" : "");
+            });
+            dlRows.push("<dt>目标</dt><dd>" + esc(targets.join("、")) + "</dd>");
           }
 
           var cmpHtml = "";
@@ -1404,9 +1412,10 @@
             actHtml = '<p class="rm-warn">它要换的那一步已经变了，要和新主线重新对照并记入新试验记录后才能采纳。</p>';
           } else if (pv && !pv.complete) {
             actHtml = '<p class="rm-warn">从输入到最终结果的路径还不完整，不能采纳；缺少：' + esc((pv.missing || []).join("；")) + "</p>";
-          } else if (activeAdp) {
-            var inProg = (activeAdp.change_names || activeAdp.change_ids || []).join(" ＋ ");
-            actHtml = '<p class="rm-note">上一条改动「' + esc(inProg) + "」的代码还没落实，落实后才能采纳下一条。</p>";
+          } else if (activeAdp && (activeAdp.blocked || activeAdp.stage !== "已采纳" || activeAdp.branch !== br)) {
+            actHtml = '<p class="rm-note">本批已开始落实、受阻或分支有变，暂不能追加。</p>';
+          } else if (!pv) {
+            actHtml = '<p class="rm-note">等待当前版本的预览，请刷新后确认。</p>';
           } else if (!br) {
             actHtml = '<p class="rm-warn">当前图还没有设置推送分支，先在顶部设分支后才能采纳。</p>';
           } else if (typeof options.onAdoptChange === "function") {
@@ -1416,7 +1425,7 @@
               var chainNote = chainLen > 1 ? "将连同前置改动「" + esc(otherParents) + "」共 " + chainLen + " 条一并采纳。" : "";
               actHtml =
                 '<p class="' + (criterionMet ? "rm-note" : "rm-warn") + '">' +
-                esc(warnPrefix) + chainNote +
+                esc(warnPrefix) + chainNote + (activeAdp ? "与「" + esc((activeAdp.change_names || activeAdp.change_ids || []).join(" ＋ ")) + "」同批改写和对照。" : "") +
                 "采纳后，主线换成上图这一版，并记下：你同意主对话改写主干代码，对照通过后推送到本线分支 <b>" + esc(br) + "</b>。不碰 main。</p>" +
                 (state.adoptError ? '<p class="rm-warn">' + esc(state.adoptError) + "</p>" : "") +
                 '<button type="button" class="rm-btn" data-a="adopt-yes"' + (state.adopting ? " disabled" : "") + ">" +
@@ -1429,7 +1438,7 @@
                 : "采纳";
               actHtml =
                 (state.adoptError ? '<p class="rm-warn">' + esc(state.adoptError) + "</p>" : "") +
-                '<button type="button" class="rm-btn' + (criterionMet ? "" : " soft") + '" data-a="adopt-ask">' + esc(btnLabel) + "</button>";
+                '<button type="button" class="rm-btn' + (criterionMet ? "" : " soft") + '" data-a="adopt-ask">' + (activeAdp ? "追加" : "") + esc(btnLabel) + "</button>";
             }
           }
 
@@ -1480,7 +1489,7 @@
 
           // Changes touching this step
           var touching = (rmap.changes || []).filter(function (c) {
-            if (!c) return false;
+            if (!c || (rmap.hidden_change_ids || []).includes(c.id)) return false;
             var refs = [].concat(c.replaces || [], c.removes || []);
             (c.blocks || []).forEach(function (b) { if (b && b.adds_to) refs.push(b.adds_to); });
             return refs.indexOf(it.id) >= 0 || refs.indexOf(it.name) >= 0;
@@ -1520,67 +1529,98 @@
         ? '<p class="rm-note">有 ' + pendingTasks.length + " 条已完成的试验结果待记入决策图。</p>"
         : "";
       return (
-        '<aside class="rm-panel">' +
-        "<h2>点一条改动看效果</h2>" +
-        '<p class="rm-note">主线会原地画出换掉和引入的部分，这里显示目的、三个问题和试验记录。点主线上的步骤可查看当前做法与来源数字。</p>' +
+        '<aside class="rm-panel rm-guide">' +
+        "<h2>阶段导航</h2>" + overview +
+        '<p class="rm-note">点步骤看做法与数据来源，点改动预览对主线的影响。</p>' +
         pendNote +
         "</aside>"
       );
     }
 
+    function locateSelected() {
+      var selected = wrap.querySelector(".rm-side .rm-c.on");
+      if (!selected) return;
+      var row = selected.parentElement.previousElementSibling;
+      var target = isNarrow() && row ? row : selected;
+      shell.scrollTop += target.getBoundingClientRect().top - shell.getBoundingClientRect().top - shell.clientHeight * 0.15;
+    }
+
     function renderIdealView(rmap) {
-      var ip = (state.payload && state.payload.ideal_progress) || {};
-      var stepMap = ip.step_status || {};
-      var steps = Array.isArray(ip.steps) && ip.steps.length
-        ? ip.steps
-        : (rmap.computations || []).map(function (c) {
-            return { id: c.id, name: c.name, status: c.achieved ? "已做到" : "还没动", changes: [] };
-          });
-      var compById = {};
-      (rmap.computations || []).forEach(function (c) { if (c && c.id) compById[c.id] = c; });
-      var qtyById = {};
-      (rmap.quantities || []).forEach(function (q) { if (q && q.id) qtyById[q.id] = q; });
-
-      var curMapEntry = (state.payload && Array.isArray(state.payload.maps))
-        ? state.payload.maps.find(function (m) { return m && m.kind === "current"; })
-        : null;
-
-      var itemsHtml = steps
-        .map(function (st, idx) {
-          var obj = compById[st.id] || qtyById[st.id] || {};
-          var desc = (obj.pane && obj.pane.method) || "";
-          var statusInfo = stepMap[st.id] || { status: st.status || "还没动", changes: st.changes || [] };
-          var stTxt = statusInfo.status || "还没动";
-          var stCls = stTxt === "已做到" ? "a" : (stTxt === "等你采纳" || stTxt === "在试" ? "t" : "");
-          var linked = Array.isArray(statusInfo.changes) ? statusInfo.changes : [];
-          var linksHtml = linked.length && curMapEntry
-            ? '<div class="rm-g-links">' +
-              linked.map(function (lc) {
-                return '<button type="button" class="rm-g-link" data-a="jump-cur-ch" data-map="' + esc(curMapEntry.id || "") + '" data-ch="' + esc(lc.id || "") + '">' +
-                  esc(lc.name || lc.id) + " · " + esc(lc.status || "") +
-                  "</button>";
-              }).join("") +
-              "</div>"
-            : "";
-          return (
-            (idx > 0 ? '<div class="rm-arr"></div>' : "") +
-            '<div class="rm-g">' +
-            "<div><b>" + renderMathHtml(st.name || st.id) + "</b>" +
-            (desc ? "<span>" + renderMathHtml(desc) + "</span>" : "") +
-            linksHtml +
-            "</div>" +
-            '<em class="' + stCls + '">' + esc(stTxt) + "</em>" +
-            "</div>"
-          );
-        })
-        .join("");
-
-      return (
-        '<div class="rm-ideal">' +
-        (itemsHtml || '<div class="rm-empty">理想图里还没有方向步骤。</div>') +
-        '<p class="rm-note">这张图只写方向，不收耗时、试验和改动。右边的状态由软件从当前图取来。只有你说换方向时才改。</p>' +
-        "</div>"
-      );
+      var p = state.payload || {};
+      var ip = p.ideal_progress || {};
+      var qty = new Map((rmap.quantities || []).map(function (q) { return [q.id, q]; }));
+      var ops = new Map((rmap.computations || []).map(function (c) { return [c.id, c]; }));
+      var stages = new Map((rmap.stages || []).map(function (s) { return [s.id, s]; }));
+      var supplied = Array.isArray(ip.steps) && ip.steps.length && (!ip.ideal_map_id || ip.ideal_map_id === currentMapId());
+      var produced = new Set();
+      ops.forEach(function (c) { Object.keys(c.outputs || {}).forEach(function (id) { produced.add(id); }); });
+      var steps = supplied ? ip.steps : Array.from(ops.values()).concat(Array.from(qty.values()).filter(function (q) {
+        return q.role !== "input" && !produced.has(q.id);
+      }));
+      var currents = (p.maps || []).filter(function (m) { return m.kind === "current"; });
+      function link(ch) {
+        var mapId = ch.map_id || (currents.length === 1 && currents[0].id);
+        var title = esc(ch.name || ch.id) + " · " + esc(ch.needs_retest ? "待复测" : ch.status || "有记录");
+        if (!mapId) return '<span class="rm-g-link">' + title + '</span>';
+        return '<button type="button" class="rm-g-link" data-a="jump-cur-ch" data-map="' + esc(mapId) +
+          '" data-ch="' + esc(ch.id) + '">' + title + ' ↗</button>';
+      }
+      function quantity(id) { return renderMathHtml((qty.get(id) || {}).name || id); }
+      var grouped = new Map();
+      var unknown = 0;
+      steps.forEach(function (step) {
+        var obj = ops.get(step.id) || qty.get(step.id) || step;
+        var info = supplied ? (ip.step_status || {})[step.id] || step : step;
+        var linked = info.changes || [];
+        var status = info.status || (obj.achieved ? "已做到" : "未关联");
+        if (status === "还没动") status = linked.length ? "有记录" : "未关联";
+        if (status === "未关联") unknown++;
+        var key = obj.stage || "";
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push({obj:obj, status:status, links:linked});
+      });
+      var summary = !supplied ? "暂无关联数据" : unknown === steps.length ? steps.length + " 步均未关联" :
+        "已确认 " + Number(ip.done_steps || 0) + " / " + steps.length + " 步";
+      var issues = supplied ? ip.unmatched || [] : [];
+      var diagnostics = issues.map(function (ch) {
+        return '<div class="rm-ref">' + link(ch) + '<span>目标「' + esc(ch.refs.join("、")) + '」未匹配</span></div>';
+      }).join("");
+      var inputs = Array.from(qty.values()).filter(function (q) { return q.role === "input"; });
+      var groups = [];
+      var order = Array.from(new Set(Array.from(stages.keys()).concat(Array.from(grouped.keys()))));
+      order.forEach(function (key) {
+        if (!grouped.has(key)) return;
+        var stage = stages.get(key) || {};
+        var content = grouped.get(key).map(function (item) {
+          var obj = item.obj, status = item.status;
+          var method = (obj.pane || {}).method || "";
+          var out = Object.keys(obj.outputs || {});
+          var inputsByOutput = out.map(function (id) { return Array.isArray(obj.outputs[id]) ? obj.outputs[id] : []; });
+          var same = inputsByOutput.every(function (v) { return JSON.stringify(v) === JSON.stringify(inputsByOutput[0]); });
+          var io = (same && out.length ? [out] : out.map(function (id) { return [id]; })).map(function (ids, i) {
+            var left = inputsByOutput[i].map(quantity).join("、");
+            return '<div class="rm-io">' + (left ? left + ' <i>→</i> ' : "产出 ") + '<b>' + ids.map(quantity).join("、") + '</b></div>';
+          }).join("");
+          var tone = status === "已做到" ? "a" : status === "等你采纳" ? "p" : status === "在试" ? "t" : "";
+          var badge = status === "未关联" && (unknown === steps.length || !supplied) ? "" :
+            '<em class="' + tone + '">' + esc(status === "已做到" ? "已确认" : status) + '</em>';
+          return '<article class="rm-g"><header><b>' + renderMathHtml(obj.name || obj.id) + '</b>' + badge + '</header>' +
+            io + (method ? '<div class="rm-how">' + renderMathHtml(method) + '</div>' : "") +
+            (item.links.length ? '<div class="rm-g-links">' + item.links.map(link).join("") + '</div>' : "") + '</article>';
+        }).join("");
+        groups.push('<section class="rm-group"><div class="rm-group-title"><i class="rm-no">' +
+          String(groups.length + 1).padStart(2, "0") + '</i><b>' + renderMathHtml(stage.name || "目标步骤") + '</b>' +
+          (stage.note ? '<div>' + renderMathHtml(stage.note) + '</div>' : "") + '</div><div>' + content + '</div></section>');
+      });
+      if (!steps.length) return '<div class="rm-empty">理想图里还没有方向步骤。</div>';
+      return '<div class="rm-ideal"><div class="rm-summary"><b>' + summary + '</b>' +
+        (diagnostics ? '<button type="button" data-a="issues" aria-expanded="' + state.expandedIssues + '">' +
+          issues.length + ' 条目标待核对 ' + (state.expandedIssues ? "▴" : "▾") + '</button>' : "") +
+        '<span>' + (supplied && ip.missing_count ? Number(ip.missing_count) + ' 条改动未指定目标。' : "") +
+        (unknown ? '未关联的步骤无法判断进度。' : '按步骤标记和关联改动统计。') + '</span>' +
+        (diagnostics && state.expandedIssues ? '<div class="rm-issues">' + diagnostics + '</div>' : "") + '</div>' +
+        (inputs.length ? '<div class="rm-given"><b>给定</b>' + inputs.map(function (q) { return '<span>' + quantity(q.id) + '</span>'; }).join("") + '</div>' : "") +
+        groups.join("") + '</div>';
     }
 
     function draw() {
@@ -1612,10 +1652,14 @@
         bodyHtml = renderPendingReviewStrip() + renderIdealView(rmap);
       } else {
         var flowObj = renderCurrentFlow(rmap);
-        var panelHtml = renderPanel(rmap, flowObj.anchored);
+        var hidden = (rmap.changes || []).filter(function (c) { return (rmap.hidden_change_ids || []).includes(c.id); });
+        var panelHtml = renderPanel(rmap, flowObj.anchored, flowObj.overview);
         bodyHtml =
           renderPendingReviewStrip() +
           renderAdoptionStrip(rmap) +
+          (hidden.length ? '<details class="rm-strip-note"' + (state.openHidden ? " open" : "") + '><summary data-a="toggle-hidden">已隐藏 ' + hidden.length + ' 项冲突或依赖改动</summary>' +
+            hidden.map(function (ch) { return renderChangeCard(ch, false); }).join("") + "</details>" : "") +
+          '<div class="rm-compact-index">' + flowObj.overview + '</div>' +
           '<div class="rm-cols">' + flowObj.html + panelHtml + "</div>";
       }
 
@@ -1647,7 +1691,25 @@
 
       if (a === "close-page") { if (typeof options.onClose === "function") options.onClose(); return; }
       if (a === "refresh") { if (typeof options.onRefresh === "function") options.onRefresh(); return; }
+      if (a === "notes") {
+        state.expandedNotes[currentMapId()] = !state.expandedNotes[currentMapId()];
+        draw(); wrap.querySelector('[data-a="notes"]').focus({preventScroll:true}); return;
+      }
+      if (a === "issues") {
+        state.expandedIssues = !state.expandedIssues;
+        draw(); wrap.querySelector('[data-a="issues"]').focus({preventScroll:true}); return;
+      }
+      if (a === "phase") {
+        var phase = wrap.querySelectorAll(".rm-phase")[Number(k)];
+        if (phase) { phase.focus({preventScroll:true}); phase.scrollIntoView({block:"start"}); }
+        return;
+      }
+      if (a === "locate") {
+        state.selChange = k; state.selItem = state.listRow = state.askAdopt = null;
+        state.adoptError = ""; notifyPaneVisibility(); draw(); locateSelected(); return;
+      }
       if (a === "tab") {
+        state.expandedIssues = btn.classList.contains("rm-gap");
         state.selChange = state.selItem = state.listRow = state.askAdopt = null; state.adoptError = "";
         notifyPaneVisibility();
         if (typeof options.onSelectMap === "function") options.onSelectMap(k);
@@ -1658,22 +1720,18 @@
         if (typeof options.onSelectMap === "function") options.onSelectMap(btn.getAttribute("data-map") || "");
         return;
       }
+      if (a === "toggle-hidden") {
+        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+        state.openHidden = !state.openHidden; draw();
+        var sumEl = wrap.querySelector('[data-a="toggle-hidden"]');
+        if (sumEl && typeof sumEl.focus === "function") sumEl.focus({ preventScroll: true });
+        return;
+      }
       if (a === "sel-ch") {
         state.selChange = (state.selChange === k && !state.listRow) ? null : k;
-        state.selItem = state.askAdopt = null; state.adoptError = "";
-        notifyPaneVisibility(); draw();
-        if (state.selChange && isNarrow() && rmap) {
-          var built = buildStageRows(rmap);
-          var anch = anchorChangesToRows(rmap, built.phases);
-          var targetRk = Object.keys(anch.rowChanges || {}).find(function (rk) {
-            return (anch.rowChanges[rk] || []).some(function (e) { return e.ch && e.ch.id === state.selChange; });
-          });
-          var rowEl = targetRk ? wrap.querySelector("#rm-" + targetRk) : null;
-          if (rowEl) {
-            var topY = rowEl.getBoundingClientRect().top - shell.getBoundingClientRect().top + shell.scrollTop;
-            shell.scrollTop = Math.max(0, topY - shell.clientHeight * 0.12);
-          }
-        }
+        if (state.selChange && rmap && (rmap.hidden_change_ids || []).includes(state.selChange)) state.openHidden = true;
+        state.selItem = state.askAdopt = null; state.adoptError = ""; notifyPaneVisibility(); draw();
+        if (state.selChange && isNarrow()) locateSelected();
         return;
       }
       if (a === "sel-item") { state.selItem = state.selItem === k ? null : k; state.selChange = state.listRow = state.askAdopt = null; notifyPaneVisibility(); draw(); return; }
@@ -1685,13 +1743,19 @@
       }
       if (a === "fold") { state.foldClosed = !state.foldClosed; draw(); return; }
       if (a === "dismiss-fin") { state.dismissedFinId = k; draw(); return; }
-      if (a === "adopt-ask") { state.askAdopt = state.selChange; state.adoptError = ""; draw(); var pan = wrap.querySelector(".rm-panel"); if (pan) pan.scrollTop = pan.scrollHeight; return; }
+      if (a === "adopt-ask") { state.askUndo = null; state.askAdopt = state.selChange; state.adoptError = ""; draw(); var pan = wrap.querySelector(".rm-panel"); if (pan) pan.scrollTop = pan.scrollHeight; return; }
       if (a === "adopt-no") { state.askAdopt = null; state.adoptError = ""; draw(); return; }
-      if (a === "adopt-yes" && rmap && state.selChange && typeof options.onAdoptChange === "function" && !state.adopting) {
-        var ch = (rmap.changes || []).find(function (c) { return c && c.id === state.selChange; });
+      if ((a === "undo-ask" || a === "undo-no") && rmap && rmap.undo_adoption && !state.adopting) {
+        state.askUndo = a === "undo-ask" ? rmap.undo_adoption.ref : null;
+        state.askAdopt = null; state.adoptError = ""; draw(); return;
+      }
+      if ((a === "adopt-yes" || a === "undo-yes") && rmap && typeof options.onAdoptChange === "function" && !state.adopting) {
+        var undo = rmap.undo_adoption, withdrawing = a === "undo-yes";
+        if (withdrawing ? (!undo || state.askUndo !== undo.ref) : (!state.selChange || state.askAdopt !== state.selChange)) return;
+        var ch = withdrawing ? {id: undo.ref, revision: undo.revision} : (rmap.changes || []).find(function (c) { return c && c.id === state.selChange; });
         if (!ch) return;
-        state.adopting = true;
-        state.adoptError = "";
+        var requestedMap = currentMapId();
+        state.adopting = true; state.adoptError = "";
         draw();
         Promise.resolve(
           options.onAdoptChange({
@@ -1704,16 +1768,13 @@
         )
           .then(function (res) {
             state.adopting = false;
+            if (requestedMap !== currentMapId()) return;
             if (res && res.ok) {
-              state.selChange = null;
-              state.listRow = null;
-              state.askAdopt = null;
-              state.adoptError = "";
+              state.selChange = state.selItem = state.listRow = state.askUndo = state.askAdopt = null; state.adoptError = "";
               notifyPaneVisibility();
-              if (res.map && typeof res.map === "object") {
+              if (res.map && typeof res.map === "object" && Number((currentMap() || {}).revision) < Number(res.revision || res.map.revision)) {
                 state.payload = Object.assign({}, state.payload || {}, {
-                  map: res.map,
-                  revision: res.revision || res.map.revision,
+                  map: res.map, change_previews: {}, revision: res.revision || res.map.revision,
                 });
               }
               draw();
@@ -1730,41 +1791,17 @@
           });
         return;
       }
-      if (a === "open-link" && typeof options.onOpenLink === "function") {
-        options.onOpenLink({ path: btn.getAttribute("data-path") || "", line: null });
-        return;
-      }
+      if (a === "open-link" && typeof options.onOpenLink === "function") { options.onOpenLink({ path: btn.getAttribute("data-path") || "", line: null }); return; }
       if (a === "edit-fixed") {
-        if (state.editingFixed) {
-          state.editingFixed = false;
-        } else {
-          var curF = Array.isArray(state.payload && state.payload.fixed)
-            ? state.payload.fixed
-            : (rmap && Array.isArray(rmap.fixed) ? rmap.fixed : []);
-          state.fixedDraft = curF.length ? curF.slice() : [""];
-          state.fixedError = "";
-          state.editingFixed = true;
+        if (state.editingFixed) { state.editingFixed = false; } else {
+          var curF = Array.isArray(state.payload && state.payload.fixed) ? state.payload.fixed : (rmap && Array.isArray(rmap.fixed) ? rmap.fixed : []);
+          state.fixedDraft = curF.length ? curF.slice() : [""]; state.fixedError = ""; state.editingFixed = true;
         }
-        draw();
-        return;
+        draw(); return;
       }
-      if (a === "fixed-add") {
-        state.fixedDraft.push("");
-        draw();
-        return;
-      }
-      if (a === "fixed-del") {
-        var delIdx = Number(k);
-        if (Number.isInteger(delIdx)) state.fixedDraft.splice(delIdx, 1);
-        draw();
-        return;
-      }
-      if (a === "fixed-cancel") {
-        state.editingFixed = false;
-        state.fixedError = "";
-        draw();
-        return;
-      }
+      if (a === "fixed-add") { state.fixedDraft.push(""); draw(); return; }
+      if (a === "fixed-del") { var delIdx = Number(k); if (Number.isInteger(delIdx)) state.fixedDraft.splice(delIdx, 1); draw(); return; }
+      if (a === "fixed-cancel") { state.editingFixed = false; state.fixedError = ""; draw(); return; }
       if (a === "fixed-save" && typeof options.onSaveFixed === "function" && !state.fixedSaving) {
         var cleanFixed = state.fixedDraft.map(function (x) { return String(x || "").trim(); }).filter(Boolean);
         state.fixedSaving = true;
@@ -1850,76 +1887,54 @@
 
     return {
       update: function (nextPayload, updateOpts) {
-        var prevMapId = currentMapId();
+        var prevMapId = currentMapId(), prevRevision = (currentMap() || {}).revision;
         state.payload = nextPayload || {};
+        var nm = currentMap();
+        if (prevRevision !== (nm || {}).revision || prevMapId !== currentMapId()) { state.askUndo = state.askAdopt = null; state.adoptError = ""; }
         if (prevMapId !== currentMapId() || (updateOpts && updateOpts.force)) {
-          var nm = currentMap();
           var hasSel = nm && state.selChange && Array.isArray(nm.changes) && nm.changes.some(function (c) { return c && c.id === state.selChange; });
           if (!hasSel) state.selChange = null;
-          state.selItem = state.listRow = state.askAdopt = null;
-          state.adoptError = ""; state.editingFixed = state.editingBranch = false;
+          state.selItem = state.listRow = state.askAdopt = null; state.adoptError = ""; state.editingFixed = state.editingBranch = false;
+          if (prevMapId !== currentMapId()) state.openHidden = false;
           notifyPaneVisibility();
         }
+        if (nm && state.selChange && (nm.hidden_change_ids || []).includes(state.selChange)) state.openHidden = true;
         draw();
+        if (prevMapId !== currentMapId()) { shell.scrollTop = 0; if (state.selChange) locateSelected(); }
       },
       updateChecks: function (numberChecks, mapId) {
         if (mapId != null && String(mapId) !== currentMapId()) return;
-        state.payload = Object.assign({}, state.payload || {}, { number_checks: numberChecks || {} });
-        draw();
+        state.payload = Object.assign({}, state.payload || {}, { number_checks: numberChecks || {} }); draw();
       },
-      selectChange: function (changeId) { state.selChange = changeId || null; state.selItem = state.listRow = state.askAdopt = null; notifyPaneVisibility(); draw(); },
+      selectChange: function (changeId) {
+        state.selChange = changeId || null;
+        var m = currentMap();
+        if (state.selChange && m && (m.hidden_change_ids || []).includes(state.selChange)) state.openHidden = true;
+        state.selItem = state.listRow = state.askAdopt = null; notifyPaneVisibility(); draw();
+      },
       select: function (id) {
         var m = currentMap();
         if (!id || !m) { state.selChange = state.selItem = state.listRow = null; }
-        else if (Array.isArray(m.changes) && m.changes.some(function (c) { return c && c.id === id; })) { state.selChange = id; state.selItem = null; }
-        else {
-          state.selItem = id;
-          state.selChange = null;
-        }
-        state.askAdopt = null;
-        notifyPaneVisibility();
-        draw();
+        else if (Array.isArray(m.changes) && m.changes.some(function (c) { return c && c.id === id; })) {
+          state.selChange = id; state.selItem = null;
+          if ((m.hidden_change_ids || []).includes(id)) state.openHidden = true;
+        } else { state.selItem = id; state.selChange = null; }
+        state.askAdopt = null; notifyPaneVisibility(); draw();
       },
-      closePane: function () {
-        state.selChange = null;
-        state.selItem = null;
-        state.listRow = null;
-        state.askAdopt = null;
-        notifyPaneVisibility();
-        draw();
-      },
-      isPaneOpen: function () {
-        return Boolean(state.selChange || state.selItem || state.listRow);
-      },
-      getStats: function () {
-        return {
-          mapId: currentMapId(),
-          selectedChange: state.selChange,
-          selectedItem: state.selItem,
-          listRow: state.listRow,
-          askAdopt: state.askAdopt,
-          scrollTop: shell.scrollTop || 0,
-        };
-      },
+      closePane: function () { state.selChange = state.selItem = state.listRow = state.askAdopt = null; notifyPaneVisibility(); draw(); },
+      isPaneOpen: function () { return Boolean(state.selChange || state.selItem || state.listRow); },
+      getStats: function () { return { mapId: currentMapId(), selectedChange: state.selChange, selectedItem: state.selItem, listRow: state.listRow, askAdopt: state.askAdopt, scrollTop: shell.scrollTop || 0 }; },
       destroy: function () {
-        shell.removeEventListener("click", onClick);
-        shell.removeEventListener("input", onInput);
-        if (globalScope && globalScope.removeEventListener) {
-          globalScope.removeEventListener("keydown", onKeyDown);
-          globalScope.removeEventListener("resize", onResize);
-        }
+        shell.removeEventListener("click", onClick); shell.removeEventListener("input", onInput);
+        if (globalScope && globalScope.removeEventListener) { globalScope.removeEventListener("keydown", onKeyDown); globalScope.removeEventListener("resize", onResize); }
         container.innerHTML = "";
       },
     };
   }
 
   return {
-    mountDesktopRouteMap: function (c, p, o) {
-      return mountRouteMap(c, p, Object.assign({ readOnly: false, isPhone: false }, o || {}));
-    },
-    mountPhoneRouteMap: function (c, p, o) {
-      return mountRouteMap(c, p, Object.assign({ readOnly: true, isPhone: true }, o || {}));
-    },
+    mountDesktopRouteMap: function (c, p, o) { return mountRouteMap(c, p, Object.assign({ readOnly: false, isPhone: false }, o || {})); },
+    mountPhoneRouteMap: function (c, p, o) { return mountRouteMap(c, p, Object.assign({ readOnly: true, isPhone: true }, o || {})); },
     buildStageRows: buildStageRows,
     computeDagRows: computeDagRows,
     computeTimeSummary: computeTimeSummary,

@@ -4039,7 +4039,7 @@
                       : rcpt.reason === "retest_required"
                         ? "对照已换，重测后再采纳。"
                         : rcpt.reason === "adoption_in_progress"
-                          ? "上一条改动尚未落实，完成后才能采纳下一条。"
+                          ? "本批已开始落实、受阻或分支有变，暂不能追加。"
                           : rcpt.reason === "branch_required"
                             ? "请先在电脑端设置本线推送分支。"
                             : "采纳未通过，请刷新后重试。");

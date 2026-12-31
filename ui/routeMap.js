@@ -573,6 +573,17 @@
     return { phases: phaseList, qtyById: qtyById };
   }
 
+  function recordMainlineLabel(rec, rmap) {
+    var st = rec && rec.mainline;
+    var ctx = rmap && rmap.mainline_context;
+    if (!st || !st.digest || !ctx || !ctx.digest || st.digest === ctx.digest) return "";
+    var names = Array.isArray(st.adopted) ? st.adopted.filter(Boolean) : [];
+    var undone = Array.isArray(ctx.undone_digests) && ctx.undone_digests.indexOf(st.digest) >= 0;
+    var prior = Array.isArray(ctx.prior_digests) && ctx.prior_digests.indexOf(st.digest) >= 0;
+    var prefix = undone ? "已撤回的主线" : (prior ? "旧主线" : "另一条主线");
+    return names.length ? prefix + "（" + names.join(" ＋ ") + "）" : prefix;
+  }
+
   function changeStatusClass(ch) {
     var st = String((ch && ch.status) || "在试");
     if (ch && (ch.premise_conflict || ch.comparison_only || st === "仅作对照")) return "ref";
@@ -1387,7 +1398,9 @@
                     ? '<button type="button" class="rm-src-link" data-a="open-link" data-path="' + esc(r.evidence) + '">' + esc(basenameOfPath(r.evidence)) + "</button>"
                     : ' <span class="rm-note">(' + esc(r.evidence) + ")</span>")
                   : "";
-                return "<li>" + renderMathHtml(line + rsn) + ev + "</li>";
+                var mlLbl = recordMainlineLabel(r, rmap);
+                var mlHtml = mlLbl ? ' <span class="rm-tag">' + esc(mlLbl) + "</span>" : "";
+                return "<li>" + renderMathHtml(line + rsn) + mlHtml + ev + "</li>";
               }).join("") +
               "</ul>";
           }
@@ -1410,6 +1423,8 @@
             actHtml = '<p class="rm-warn">' + esc(endStop(reasonP)) + "不能采纳；要用它，得先由你改前提。</p>";
           } else if (ch.needs_retest || (pv && pv.needs_retest)) {
             actHtml = '<p class="rm-warn">它要换的那一步已经变了，要和新主线重新对照并记入新试验记录后才能采纳。</p>';
+          } else if (ch.retest_resubmit || (pv && pv.needs_resubmit)) {
+            actHtml = '<p class="rm-warn">已记录新主线对照，请更新结果并重新提交为「等你采纳」后再采纳。</p>';
           } else if (pv && !pv.complete) {
             actHtml = '<p class="rm-warn">从输入到最终结果的路径还不完整，不能采纳；缺少：' + esc((pv.missing || []).join("；")) + "</p>";
           } else if (activeAdp && (activeAdp.blocked || activeAdp.stage !== "已采纳" || activeAdp.branch !== br)) {
@@ -1504,7 +1519,9 @@
           var attHtml = atts.length
             ? '<h3>历史试验</h3><ul class="rm-log">' +
               atts.slice(0, 8).map(function (a) {
-                return "<li>" + esc((a.date || "") + " " + (a.tried || "")) + (a.result ? "：" + esc(expandPlaceholders(a.result, nums)) : "") + (a.verdict ? "（" + esc(a.verdict) + "）" : "") + "</li>";
+                var mlLbl = recordMainlineLabel(a, rmap);
+                var mlHtml = mlLbl ? ' <span class="rm-tag">' + esc(mlLbl) + "</span>" : "";
+                return "<li>" + esc((a.date || "") + " " + (a.tried || "")) + (a.result ? "：" + esc(expandPlaceholders(a.result, nums)) : "") + (a.verdict ? "（" + esc(a.verdict) + "）" : "") + mlHtml + "</li>";
               }).join("") +
               "</ul>"
             : "";

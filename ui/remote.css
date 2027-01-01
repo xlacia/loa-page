@@ -509,7 +509,6 @@ body.loa-phone .loa-modal-foot {
   overflow-wrap: anywhere;
   max-height: 220px;
   overflow-y: auto;
-  overscroll-behavior: contain;
   user-select: text;
 }
 
@@ -778,7 +777,6 @@ body.loa-kbd-open .loa-slash-menu {
   background: color-mix(in srgb, var(--loa-r-panel) 84%, transparent);
   max-height: 280px;
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .loa-tool-group-list[hidden] {
@@ -787,6 +785,7 @@ body.loa-kbd-open .loa-slash-menu {
 
 .loa-tool-line {
   display: flex;
+  flex: none;
   align-items: baseline;
   gap: 7px;
   min-width: 0;

@@ -6438,6 +6438,11 @@
     return null;
   }
 
+  function canScrollBy(el, stepY) {
+    var room = el.scrollHeight - el.clientHeight;
+    return room > 1 && !(stepY > 0 && el.scrollTop <= 0) && !(stepY < 0 && el.scrollTop >= room - 1);
+  }
+
   function findHorizontalScroller(target, boundary) {
     var el = target && target.nodeType === 1 ? target : target && target.parentElement;
     while (el && el !== boundary && el !== document.body && el !== document.documentElement) {
@@ -6549,21 +6554,10 @@
         }
 
         // Any non-scrolling region (header, dock padding, modal chrome) or scroller at its vertical ends.
+        // A box inside the conversation (expanded tool calls, command output) hands the swipe on to the one around it.
         var sc = g.vSc;
-        if (!sc) {
-          if (ev.cancelable) ev.preventDefault();
-          return;
-        }
-        var canScrollV = sc.scrollHeight > sc.clientHeight + 1;
-        if (!canScrollV) {
-          if (ev.cancelable) ev.preventDefault();
-          return;
-        }
-        var atTop = sc.scrollTop <= 0;
-        var atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
-        if ((atTop && stepY > 0) || (atBottom && stepY < 0)) {
-          if (ev.cancelable) ev.preventDefault();
-        }
+        while (sc && !canScrollBy(sc, stepY)) sc = findVerticalScroller(sc.parentElement, overlayEl);
+        if (!sc && ev.cancelable) ev.preventDefault();
       },
       { capture: true, passive: false }
     );

@@ -27,7 +27,8 @@ body.vscode-high-contrast-light,
 
 /* ==================== Host Heartbeat / Disconnected & Freshness Banner ==================== */
 
-.loa-host-banner {
+.loa-host-banner,
+.loa-host-banner.is-stale {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

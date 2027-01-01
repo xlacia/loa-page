@@ -6294,6 +6294,8 @@
     store_id: (boot.remote && boot.remote.store_id) || "",
     built_at: (boot.remote && boot.remote.built_at) || null,
     stale: Boolean(boot.remote && boot.remote.stale),
+    stateStale: Boolean(boot.remote && boot.remote.state_stale),
+    stateStaleReason: (boot.remote && boot.remote.state_stale_reason) || null,
     sessions: (boot.remote && boot.remote.sessions) || {},
     task_rounds: (boot.remote && boot.remote.task_rounds) || {},
     conversations: {},
@@ -6781,6 +6783,16 @@
     );
   }
 
+  function staleTitle() { return remoteState.stateStale ? "状态读取失败，当前显示旧快照" : "画面可能不是最新"; }
+  function applyStateStale(src) {
+    if (!src || !("state_stale" in src)) return false;
+    var next = Boolean(src.state_stale);
+    var changed = next !== remoteState.stateStale;
+    remoteState.stateStale = next;
+    remoteState.stateStaleReason = next ? (src.state_stale_reason || null) : null;
+    return changed;
+  }
+
   function renderHostBanner() {
     if (!hostBannerEl) return;
     var parts = [];
@@ -6803,15 +6815,13 @@
           "，已同步的对话仍可阅读，发送回复已暂停。</span>" +
         "</div>"
       );
-    } else if (remoteState.stale) {
+    } else if (remoteState.stateStale || remoteState.stale) {
       var staleAge = formatSnapshotAgeText(remoteState.built_at);
       parts.push(
-        '<div class="loa-host-banner" data-section="snapshot-stale" role="status">' +
-          '<span class="loa-host-banner-title">画面可能不是最新</span>' +
+        '<div class="loa-host-banner' + (remoteState.stateStale ? " is-stale" : "") + '" data-section="snapshot-stale" role="status">' +
+          '<span class="loa-host-banner-title">' + staleTitle() + '</span>' +
           '<span class="loa-host-banner-sub">最近更新于 ' +
-          esc(staleAge || "较早时间") +
-          "，回复前请先确认最新进展。</span>" +
-        "</div>"
+          esc(staleAge || "较早时间") + "，回复前请先确认最新进展。</span></div>"
       );
     }
     if (parts.length === 0) {
@@ -7649,12 +7659,8 @@
             (ageTxt ? "（更新于 " + esc(ageTxt) + "）" : "") +
             "。</div>"
         );
-      } else if (remoteState.stale) {
-        nParts.push(
-          '<div class="loa-conv-notice-bar is-warn">当前画面可能不是最新（' +
-            esc(formatSnapshotAgeText(remoteState.built_at) || "较早时间") +
-            "），发送前请确认最新进展。</div>"
-        );
+      } else if (remoteState.stateStale || remoteState.stale) {
+        nParts.push('<div class="loa-conv-notice-bar is-warn">' + staleTitle() + "（" + esc(formatSnapshotAgeText(remoteState.built_at) || "较早时间") + "），发送前请确认最新进展。</div>");
       }
       if (conv.rewoundNotice) {
         nParts.push('<div class="loa-conv-notice-bar is-warn">' + esc(conv.rewoundNotice) + "</div>");
@@ -8355,11 +8361,8 @@
           phoneWarnHtml += '<div class="loa-reply-status-strip is-wait"><span class="loa-receipt-detail">' + esc(convForWarn.rewoundNotice) + "</span></div>";
         } else if (isBehindSnap && !holdNoticeHtml) {
           phoneWarnHtml += '<div class="loa-reply-status-strip"><span class="loa-receipt-detail">正在更新最新内容…</span></div>';
-        } else if (remoteState.online && remoteState.stale && !holdNoticeHtml) {
-          phoneWarnHtml +=
-            '<div class="loa-reply-status-strip is-unconfirmed"><span class="loa-receipt-detail">当前画面可能不是最新（' +
-            esc(formatSnapshotAgeText(remoteState.built_at) || "较早时间") +
-            "），发送前请确认最新进展。</span></div>";
+        } else if (remoteState.online && (remoteState.stateStale || remoteState.stale) && !holdNoticeHtml) {
+          phoneWarnHtml += '<div class="loa-reply-status-strip is-unconfirmed"><span class="loa-receipt-detail">' + staleTitle() + "（" + esc(formatSnapshotAgeText(remoteState.built_at) || "较早时间") + "），发送前请确认最新进展。</span></div>";
         }
       }
     }
@@ -8382,7 +8385,7 @@
       (rcptSummary && (rcptSummary.bucket === "unconfirmed" || rcptSummary.bucket === "unsent" || rcptSummary.canCancel)) ||
       stagedHtml ||
       (!isTaskRound && evCtx && evCtx.live && evCtx.live.input_state === "approval") ||
-      (!isTaskRound && convForWarn && (convForWarn.error || convForWarn.rewoundNotice || (remoteState.online && remoteState.stale))) ||
+      (!isTaskRound && convForWarn && (convForWarn.error || convForWarn.rewoundNotice || (remoteState.online && (remoteState.stateStale || remoteState.stale)))) ||
       remoteState.validationError ||
       (!evalRes.canSend && !sendingOnly)
     );
@@ -9657,6 +9660,7 @@
       if (msg.store_id) remoteState.store_id = msg.store_id;
       if ("built_at" in msg) remoteState.built_at = msg.built_at || null;
       if ("stale" in msg) remoteState.stale = Boolean(msg.stale);
+      applyStateStale(msg);
       renderHostBanner();
       if (remoteState.online && remoteState.activeView && remoteState.activeView.kind === "conversation") {
         var backSk = remoteState.activeView.sessionKey;
@@ -9857,6 +9861,10 @@
     }
 
     if (msg.type === "state" && msg.payload) {
+      if (applyStateStale(msg.payload)) {
+        renderHostBanner();
+        if (remoteState.activeView) renderActiveRemoteView();
+      }
       if (isPhoneConversationCoveringScreen()) {
         if (msg.uiStyle === "score" || msg.uiStyle === "merged" || msg.uiStyle === "tiles") {
           var normCovStyle = normalizeClientStyle(msg.uiStyle);

@@ -150,6 +150,7 @@
       finishedExpanded: Boolean(vs.finishedExpanded), timelineWindowHours: vs.timelineWindowHours,
       timelineStyle: vs.timelineStyle, timelineUnit: vs.timelineUnit,
       roundtablesCollapsed: Boolean(vs.roundtablesCollapsed), roundtableUi: roundtableUi, supportsDelegation: false,
+      state_stale: Boolean(sm.state_stale), state_stale_reason: sm.state_stale ? (sm.state_stale_reason || null) : null,
     });
     if (base.quota && typeof base.quota === "object") base.quota.collapsed = Boolean(vs.quotaCollapsed);
     (Array.isArray(base.cardGroups) ? base.cardGroups : []).forEach(function (g) {

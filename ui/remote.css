@@ -469,11 +469,15 @@ body.loa-phone .loa-modal-foot {
 }
 
 .loa-cmd-chip {
-  font-family: var(--loa-r-mono);
+  font-family: inherit;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--loa-r-ink);
   flex: none;
+}
+
+.loa-cmd-chip.is-mono {
+  font-family: var(--loa-r-mono);
 }
 
 .loa-cmd-summary {
@@ -742,31 +746,83 @@ body.loa-kbd-open .loa-slash-menu {
   background: color-mix(in srgb, var(--c, var(--loa-r-accent)) 7%, var(--loa-r-lift));
 }
 
+/* Visually hidden accessible label (used for iOS autofill prevention without changing layout). */
+.loa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .loa-turn-tools {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
   margin-top: 2px;
 }
 
-.loa-turn-tool-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 9px;
+.loa-tool-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 0;
+  padding: 6px 9px;
   border-radius: 7px;
-  font-size: 12px;
-  color: var(--loa-r-soft);
-  background: color-mix(in srgb, var(--loa-r-ink) 5%, transparent);
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--loa-r-panel) 84%, transparent);
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.loa-turn-tool-chip b {
-  font-family: var(--loa-r-mono);
+.loa-tool-group-list[hidden] {
+  display: none;
+}
+
+.loa-tool-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--loa-r-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loa-tool-line b {
+  font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--loa-r-ink);
+  flex: none;
+}
+
+.loa-tool-line b.is-mono {
+  font-family: var(--loa-r-mono);
+}
+
+.loa-tool-line span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loa-tool-line.is-error b,
+.loa-tool-line.is-error span {
+  color: var(--loa-r-bad);
+}
+
+.loa-tool-group.has-error .loa-cmd-chip {
+  color: var(--loa-r-bad);
 }
 
 .loa-conv-jump-bottom {

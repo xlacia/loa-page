@@ -3154,13 +3154,25 @@
     }
     var ta = Array.isArray(a.tools) && a.tools.length > 0 ? a.tools : null;
     var tb = Array.isArray(b.tools) && b.tools.length > 0 ? b.tools : null;
-    if (ta === tb) return true;
-    if (!ta || !tb || ta.length !== tb.length) return false;
-    try {
-      return JSON.stringify(ta) === JSON.stringify(tb);
-    } catch (_e) {
-      return false;
+    var sa = Array.isArray(a.segments) && a.segments.length > 0 ? a.segments : null;
+    var sb = Array.isArray(b.segments) && b.segments.length > 0 ? b.segments : null;
+    if (ta !== tb) {
+      if (!ta || !tb || ta.length !== tb.length) return false;
+      try {
+        if (JSON.stringify(ta) !== JSON.stringify(tb)) return false;
+      } catch (_e) {
+        return false;
+      }
     }
+    if (sa !== sb) {
+      if (!sa || !sb || sa.length !== sb.length) return false;
+      try {
+        if (JSON.stringify(sa) !== JSON.stringify(sb)) return false;
+      } catch (_e2) {
+        return false;
+      }
+    }
+    return true;
   }
 
   function applyConversationPage(state, page, mode) {

@@ -2355,12 +2355,16 @@
         })
         .join("") +
       "</select></label>" +
-      '<label class="loa-field-lbl">任务说明' +
-      '<textarea class="loa-field" rows="3" data-draft-key="' +
+      '<label class="loa-field-lbl" for="loaDelegateBrief-' +
+      esc(cardId) +
+      '">任务说明</label>' +
+      '<textarea id="loaDelegateBrief-' +
+      esc(cardId) +
+      '" autocomplete="off" class="loa-field" rows="3" data-draft-key="' +
       esc(draftKeyBrief) +
       '" data-draft-msg="delegateFormDraft" data-field="briefText" placeholder="输入任务目标、验收标准或约束…">' +
       esc(briefVal) +
-      "</textarea></label>" +
+      "</textarea>" +
       '<div class="loa-file-row">' +
       '<button type="button" class="loa-btn-sm" data-act="pickDelegateFile">选择任务文件…</button>' +
       (form.briefFile
@@ -2369,12 +2373,16 @@
           '</span><button type="button" class="loa-link" data-act="clearDelegateFile">清除</button>'
         : "") +
       "</div>" +
-      '<label class="loa-field-lbl">工作目录' +
-      '<input type="text" class="loa-field" data-draft-key="' +
+      '<label class="loa-field-lbl" for="loaDelegateCwd-' +
+      esc(cardId) +
+      '">工作目录</label>' +
+      '<input id="loaDelegateCwd-' +
+      esc(cardId) +
+      '" autocomplete="off" type="text" class="loa-field" data-draft-key="' +
       esc(draftKeyCwd) +
       '" data-draft-msg="delegateFormDraft" data-field="cwd" value="' +
       esc(cwdVal) +
-      '"></label>' +
+      '">' +
       (resumeOpts.length > 0
         ? '<label class="loa-field-lbl">续接会话（可选）' +
           '<select class="loa-field" data-act-change="delegateFormDraft" data-field="resumeValue" data-focus-key="delegate:resume:' +
@@ -2470,7 +2478,12 @@
         "<span>选择快捷发送目标</span>" +
         '<button type="button" class="loa-icon-btn" data-act="closeQuickSendPicker" aria-label="关闭">×</button>' +
         "</div>" +
-        '<input type="text" class="loa-field" placeholder="筛选目标对话…" data-draft-key="' +
+        '<label class="loa-sr-only" for="loaQsSearch-' +
+        esc(sessionKey) +
+        '">筛选目标对话</label>' +
+        '<input id="loaQsSearch-' +
+        esc(sessionKey) +
+        '" autocomplete="off" type="text" class="loa-field" placeholder="筛选目标对话…" data-draft-key="' +
         esc(qKey) +
         '" data-draft-msg="quickSendPickerSearch" value="' +
         esc(qVal) +
@@ -2537,7 +2550,12 @@
         '<div class="loa-peek-hdr"><strong>追问新一轮</strong>' +
         '<button type="button" class="loa-icon-btn" data-act="closeFollowUpBox" aria-label="关闭">×</button></div>' +
         (fu.errorMessage ? '<div class="loa-peek-err">' + esc(fu.errorMessage) + "</div>" : "") +
-        '<textarea class="loa-field" rows="3" data-draft-key="' +
+        '<label class="loa-sr-only" for="loaInlineFu-' +
+        esc(task.taskId) +
+        '">追问内容</label>' +
+        '<textarea id="loaInlineFu-' +
+        esc(task.taskId) +
+        '" autocomplete="off" class="loa-field" rows="3" data-draft-key="' +
         esc(fuKey) +
         '" data-draft-msg="followUpDraft" data-task-id="' +
         esc(task.taskId) +
@@ -2568,7 +2586,14 @@
         "</strong>" +
         '<button type="button" class="loa-icon-btn" data-act="closeSendToTaskBox" aria-label="关闭">×</button></div>' +
         (st.errorMessage ? '<div class="loa-peek-err">' + esc(st.errorMessage) + "</div>" : "") +
-        '<textarea class="loa-field" rows="3" data-draft-key="' +
+        '<label class="loa-sr-only" for="loaInlineStt-' +
+        esc(task.taskId) +
+        '">' +
+        (task.isCommander ? "进展汇报" : "补充指令") +
+        "</label>" +
+        '<textarea id="loaInlineStt-' +
+        esc(task.taskId) +
+        '" autocomplete="off" class="loa-field" rows="3" data-draft-key="' +
         esc(stKey) +
         '" data-draft-msg="sendToTaskDraft" data-task-id="' +
         esc(task.taskId) +
@@ -2678,7 +2703,8 @@
         (sourceDesc
           ? '<div class="loa-modal-origin">来源 · ' + esc(sourceDesc) + "</div>"
           : "") +
-        '<textarea class="loa-field" rows="4" id="loaModalMsgText" data-draft-key="' +
+        '<label class="loa-sr-only" for="loaModalMsgText">任务消息内容</label>' +
+        '<textarea class="loa-field" rows="4" id="loaModalMsgText" autocomplete="off" data-draft-key="' +
         esc(dKey) +
         '" placeholder="输入内容，确认后写入任务信箱…">' +
         esc(curText) +
@@ -2711,12 +2737,12 @@
         '<div class="loa-modal-origin">来源任务 · ' +
         esc((src && src.title) || taskId) +
         "</div>" +
-        '<label class="loa-field-lbl">可编辑交接内容' +
-        '<textarea class="loa-field" rows="5" id="loaModalHandoffText" data-draft-key="' +
+        '<label class="loa-field-lbl" for="loaModalHandoffText">可编辑交接内容</label>' +
+        '<textarea class="loa-field" rows="5" id="loaModalHandoffText" autocomplete="off" data-draft-key="' +
         esc(dKey) +
         '">' +
         esc(ui.drafts[dKey]) +
-        "</textarea></label>" +
+        "</textarea>" +
         '<p class="loa-peek-muted">确认后将通过 Hub 暂存到目标对话的下一问（不自动发送）；若该任务无关联来源会话，将提示复制。</p>',
       footHtml:
         '<button type="button" class="loa-btn-sm" data-act="copyHandoffDraft">复制草稿</button>' +
@@ -2858,7 +2884,12 @@
           if (row.pickerOpen) {
             pickerListHtml =
               '<div class="rt-sess-picker">' +
-              '<input type="search" class="loa-field rt-sess-search" data-rt-field="search" data-row-id="' +
+              '<label class="loa-sr-only" for="loaRtSessSearch-' +
+              row.rowId +
+              '">搜索会话</label>' +
+              '<input id="loaRtSessSearch-' +
+              row.rowId +
+              '" autocomplete="off" type="search" class="loa-field rt-sess-search" data-rt-field="search" data-row-id="' +
               row.rowId +
               '" value="' +
               esc(row.search || "") +
@@ -2972,9 +3003,8 @@
       "</div>" +
       '<div class="rt-member-list">' + rowsHtml + "</div>" +
       '<div class="rt-opts-grid">' +
-      '<label class="loa-field-lbl">轮数上限' +
-      '<input type="number" min="1" max="10" class="loa-field" id="loaRtMaxRounds" data-rt-opt="maxRounds" value="' + maxRounds + '">' +
-      "</label>" +
+      '<label class="loa-field-lbl" for="loaRtMaxRounds">轮数上限</label>' +
+      '<input type="number" min="1" max="10" class="loa-field" id="loaRtMaxRounds" autocomplete="off" data-rt-opt="maxRounds" value="' + maxRounds + '">' +
       (!isDerive
         ? '<label class="loa-field-lbl">实验法定人数' +
           '<select class="loa-field" id="loaRtQuorumMode" data-rt-opt="quorumMode">' +
@@ -2984,9 +3014,8 @@
           '<option value="fixed"' + (qMode === "fixed" ? " selected" : "") + ">固定票数 (fixed)</option>" +
           "</select></label>" +
           (qMode === "fixed"
-            ? '<label class="loa-field-lbl">票数 K' +
-              '<input type="number" min="1" max="' + totalCount + '" class="loa-field" id="loaRtQuorumCount" data-rt-opt="quorumCount" value="' + qFixed + '">' +
-              "</label>"
+            ? '<label class="loa-field-lbl" for="loaRtQuorumCount">票数 K</label>' +
+              '<input type="number" min="1" max="' + totalCount + '" class="loa-field" id="loaRtQuorumCount" autocomplete="off" data-rt-opt="quorumCount" value="' + qFixed + '">'
             : "")
         : "") +
       "</div>" +
@@ -3076,22 +3105,22 @@
         '<button type="button" class="rt-seg-btn on" data-act="rtSetKind" data-kind="review">评审</button>' +
         '<button type="button" class="rt-seg-btn" data-act="rtSetKind" data-kind="derive">推导</button>' +
         "</div></div>" +
-        '<label class="loa-field-lbl">圆桌标题' +
-        '<input type="text" class="loa-field" id="loaRtTitle" value="' +
+        '<label class="loa-field-lbl" for="loaRtTitle">圆桌标题</label>' +
+        '<input type="text" class="loa-field" id="loaRtTitle" autocomplete="off" value="' +
         esc(defTitle) +
-        '" placeholder="例如：长久期利率债久期与凸性复核"></label>' +
-        '<label class="loa-field-lbl"><span id="loaRtCharterLbl">议题 / Charter</span>' +
-        '<textarea class="loa-field" rows="3" id="loaRtCharter" data-draft-key="' +
+        '" placeholder="例如：长久期利率债久期与凸性复核">' +
+        '<label class="loa-field-lbl" for="loaRtCharter"><span id="loaRtCharterLbl">议题 / Charter</span></label>' +
+        '<textarea class="loa-field" rows="3" id="loaRtCharter" autocomplete="off" data-draft-key="' +
         esc(dKey) +
         '" placeholder="说明待定决策、关键假设、主要证据与最强替代方案…">' +
         esc(ui.drafts[dKey] || "") +
-        "</textarea></label>" +
-        '<label class="loa-field-lbl" id="loaRtBgWrap" hidden>背景（第二轮才公开）' +
-        '<textarea class="loa-field" rows="3" id="loaRtBackground" data-draft-key="' +
+        "</textarea>" +
+        '<label class="loa-field-lbl" id="loaRtBgWrap" for="loaRtBackground" hidden>背景（第二轮才公开）</label>' +
+        '<textarea class="loa-field" rows="3" id="loaRtBackground" autocomplete="off" data-draft-key="' +
         esc(bgKey) +
         '" placeholder="填写现有方法、已试路线与主持观点；第一轮对评审隐藏，第二轮起公开…">' +
         esc(ui.drafts[bgKey] || "") +
-        "</textarea></label>" +
+        "</textarea>" +
         '<div id="loaRtDynamicArea">' +
         renderRoundtableCreateFormInner(rtDraft) +
         "</div>" +
@@ -3136,13 +3165,13 @@
               })
               .join("") +
             "</select></label>"
-          : '<label class="loa-field-lbl">目标<input type="text" class="loa-field" id="loaDelTo" value="codex"></label>') +
-        '<label class="loa-field-lbl">任务说明' +
-        '<textarea class="loa-field" rows="4" id="loaDelBrief" data-draft-key="' +
+          : '<label class="loa-field-lbl" for="loaDelTo">目标</label><input type="text" class="loa-field" id="loaDelTo" autocomplete="off" value="codex">') +
+        '<label class="loa-field-lbl" for="loaDelBrief">任务说明</label>' +
+        '<textarea class="loa-field" rows="4" id="loaDelBrief" autocomplete="off" data-draft-key="' +
         esc(dKey) +
         '" placeholder="说明目标与验收条件…">' +
         esc(ui.drafts[dKey] || "") +
-        "</textarea></label>",
+        "</textarea>",
       footHtml:
         '<button type="button" class="loa-btn-sm" data-act="closeModal">取消</button>' +
         '<button type="button" class="loa-btn-sm loa-btn-pri" data-act="confirmMonitorDelegate">提交委派</button>',
@@ -3795,7 +3824,8 @@
             '<div class="loa-modal-origin">带入材料 · ' +
             esc(src.title) +
             "</div>" +
-            '<textarea class="loa-field" rows="4" id="loaRtCommentText">参考「' +
+            '<label class="loa-sr-only" for="loaRtCommentText">圆桌轮间留言</label>' +
+            '<textarea class="loa-field" rows="4" id="loaRtCommentText" autocomplete="off">参考「' +
             esc(src.title) +
             "」，请在下轮讨论中核对相关依据。</textarea>",
           footHtml:
@@ -5205,6 +5235,36 @@
         }
         return;
       }
+      case "toggleToolGroup": {
+        var tgId = ds.tgId || "";
+        if (tgId) {
+          remoteState.expandedToolGroups[tgId] = !remoteState.expandedToolGroups[tgId];
+          var tgNode =
+            convOverlayEl &&
+            convOverlayEl.querySelector('[data-tg-id="' + cssEsc(tgId) + '"]');
+          if (tgNode) {
+            var tgExp = Boolean(remoteState.expandedToolGroups[tgId]);
+            var listEl = tgNode.querySelector(".loa-tool-group-list");
+            var tgChev = tgNode.querySelector(".loa-cmd-chev");
+            if (tgExp && listEl && listEl.children.length === 0) {
+              var tgTurnId = tgNode.getAttribute("data-tg-turn") || "";
+              var tgStart = Number(tgNode.getAttribute("data-tg-start") || 0);
+              var tgCount = Number(tgNode.getAttribute("data-tg-count") || 0);
+              var tgSk = remoteState.activeView && remoteState.activeView.sessionKey;
+              var tgConv = tgSk && remoteState.conversations[tgSk];
+              var tgTurn = tgConv && tgConv.turnsById && tgConv.turnsById[tgTurnId];
+              var tgTools = tgTurn && Array.isArray(tgTurn.tools) ? tgTurn.tools.slice(tgStart, tgStart + tgCount) : [];
+              if (tgTools.length > 0) {
+                listEl.innerHTML = renderToolLinesHtml(tgTools);
+              }
+            }
+            if (listEl) listEl.hidden = !tgExp;
+            if (tgChev) tgChev.textContent = tgExp ? "收起" : "展开";
+            tgNode.setAttribute("aria-expanded", tgExp ? "true" : "false");
+          }
+        }
+        return;
+      }
       case "pickSlashCmd": {
         var pName = ds.cmdName || "";
         var pKind = ds.cmdKind || "ok";
@@ -5348,7 +5408,8 @@
             taskId: fuTid,
             title: "追问新一轮",
             bodyHtml:
-              '<textarea class="loa-field" rows="4" id="loaFuText" data-draft-key="modal-fu:' +
+              '<label class="loa-sr-only" for="loaFuText">追问内容</label>' +
+              '<textarea class="loa-field" rows="4" id="loaFuText" autocomplete="off" data-draft-key="modal-fu:' +
               esc(fuTid) +
               '" placeholder="输入新一轮追问指令…">' +
               esc(ui.drafts["modal-fu:" + fuTid] || "") +
@@ -5704,7 +5765,8 @@
           taskId: fTid,
           title: "追问新一轮",
           bodyHtml:
-            '<textarea class="loa-field" rows="4" id="loaFuText" data-draft-key="modal-fu:' +
+            '<label class="loa-sr-only" for="loaFuText">追问内容</label>' +
+            '<textarea class="loa-field" rows="4" id="loaFuText" autocomplete="off" data-draft-key="modal-fu:' +
             esc(fTid) +
             '" placeholder="输入新一轮追问指令…">' +
             esc(ui.drafts["modal-fu:" + fTid] || "") +
@@ -6249,6 +6311,7 @@
     quota: null,
     commandsBySession: {},
     expandedCommands: {},
+    expandedToolGroups: {},
     cancellingByReplyId: {},
     slashMenu: { open: false, items: [], activeIdx: 0, query: "" },
     convListRebuildCount: 0,
@@ -6856,6 +6919,203 @@
     return remoteState.conversations[sessionKey];
   }
 
+  function classifyQuietUserNoticeClient(rawText, fallbackId) {
+    if (typeof rawText !== "string" || !rawText) return null;
+    if (/^\s*This session is being continued from a previous conversation\b/i.test(rawText)) {
+      return {
+        item_id: fallbackId || "notice:compact",
+        kind: "compact",
+        command: "/compact",
+        summary: "已继续压缩后的会话",
+        output: rawText.trim(),
+        is_error: false,
+      };
+    }
+    var m = rawText.match(/<(task-notification|background-task-notification|teammate-message|subagent-notification)\b([^>]*)>([\s\S]*?)(?:<\/\1>|$)/i);
+    if (!m) return null;
+    var tagName = String(m[1] || "task-notification").toLowerCase();
+    var attrs = String(m[2] || "");
+    var inner = String(m[3] || "");
+    var stripTags = function (s) {
+      return String(s || "").replace(/<\/?[a-zA-Z][\w:-]*(?:\s+[^>]*)?>/g, " ").replace(/\s+/g, " ").trim();
+    };
+    if (tagName === "teammate-message") {
+      var fromM = attrs.match(/(?:from|teammate_id|sender)\s*=\s*"([^"]+)"/i);
+      var sender = fromM ? fromM[1].trim() : "";
+      var tSumM = inner.match(/<summary>\s*([\s\S]*?)\s*<\/summary>/i);
+      var tSumm = stripTags(tSumM ? tSumM[1] : inner).slice(0, 90);
+      var tPrefix = sender ? "协作消息 · " + sender : "协作消息";
+      return {
+        item_id: fallbackId || "notice:teammate",
+        kind: "wakeup",
+        command: "协作消息",
+        summary: tSumm && tSumm !== sender ? tPrefix + " · " + tSumm : tPrefix,
+        output: inner.replace(/<\/?[a-zA-Z][\w:-]*(?:\s+[^>]*)?>/g, "").trim(),
+        is_error: false,
+      };
+    }
+    var stM = inner.match(/<status>\s*([^<]+?)\s*<\/status>/i);
+    var stRaw = stM ? stM[1].trim().toLowerCase() : "";
+    var isErr = false;
+    var prefix = "后台任务通知";
+    if (stRaw === "completed" || stRaw === "done" || stRaw === "succeeded" || stRaw === "success") {
+      prefix = "后台任务完成";
+    } else if (stRaw === "failed" || stRaw === "error") {
+      prefix = "后台任务失败";
+      isErr = true;
+    } else if (stRaw === "killed" || stRaw === "stopped" || stRaw === "cancelled" || stRaw === "canceled") {
+      prefix = "后台任务已停止";
+    }
+    var sumM = inner.match(/<summary>\s*([\s\S]*?)\s*<\/summary>/i);
+    var resM = inner.match(/<result>\s*([\s\S]*?)\s*<\/result>/i);
+    var summ = stripTags(sumM ? sumM[1] : resM ? resM[1] : inner).slice(0, 90);
+    var tidM = inner.match(/<task-id>\s*([^<]+?)\s*<\/task-id>/i);
+    var outLines = [];
+    if (tidM && tidM[1].trim()) outLines.push("任务 ID: " + tidM[1].trim());
+    if (stRaw) outLines.push("状态: " + stRaw);
+    if (sumM && sumM[1].trim()) outLines.push("摘要: " + stripTags(sumM[1]));
+    if (resM && resM[1].trim()) outLines.push("结果: " + stripTags(resM[1]));
+    var cleanOut = outLines.length > 0 ? outLines.join("\n") : inner.replace(/<\/?[a-zA-Z][\w:-]*(?:\s+[^>]*)?>/g, "").trim();
+    return {
+      item_id: fallbackId || "notice:wakeup",
+      kind: "wakeup",
+      command: "后台任务",
+      summary: summ ? prefix + " · " + summ : prefix,
+      output: cleanOut,
+      is_error: isErr,
+    };
+  }
+
+  function compactToolDetail(raw, maxLen) {
+    var s = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim();
+    var cap = maxLen || 80;
+    return s.length > cap ? s.slice(0, cap - 1) + "…" : s;
+  }
+
+  function summarizeToolCall(tl) {
+    var name = String((tl && (tl.name || tl.tool || tl.kind)) || "工具").trim() || "工具";
+    var args = compactToolDetail(tl && (tl.args || tl.summary || ""), 80);
+    var resultOrStatus = compactToolDetail(tl && (tl.status || tl.result || tl.output || ""), 64);
+    var shortDesc = args ? name + " " + args : resultOrStatus ? name + " " + resultOrStatus : name;
+    var detail = args || resultOrStatus || "";
+    var isErr = Boolean(tl && tl.is_error);
+    return { name: name, shortDesc: shortDesc, detail: detail, isError: isErr };
+  }
+
+  function isCommandChipMono(label) {
+    if (typeof label !== "string") return false;
+    var trimmed = label.trim();
+    return /^\/[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]+$/.test(trimmed);
+  }
+
+  function renderCommandEntryInnerHtml(cmd) {
+    var hasOut = typeof cmd.output === "string" && cmd.output.trim().length > 0;
+    var isExp = Boolean(remoteState.expandedCommands[cmd.item_id]);
+    var chipLabel = cmd.command || (cmd.kind === "wakeup" ? "后台任务" : "/cmd");
+    var chipCls = isCommandChipMono(chipLabel) ? "loa-cmd-chip is-mono" : "loa-cmd-chip";
+    if (hasOut) {
+      return (
+        '<button type="button" class="loa-cmd-row is-clickable" data-act="toggleCmdOutput" data-cmd-id="' +
+          esc(cmd.item_id) +
+        '">' +
+          '<span class="' + chipCls + '">' + esc(chipLabel) + "</span>" +
+          '<span class="loa-cmd-summary">' + esc(cmd.summary || "") + "</span>" +
+          '<span class="loa-cmd-chev">' + (isExp ? "收起" : "展开") + "</span>" +
+        "</button>" +
+        '<pre class="loa-cmd-out"' + (isExp ? "" : " hidden") + ">" + esc(cmd.output) + "</pre>"
+      );
+    }
+    return (
+      '<div class="loa-cmd-row">' +
+        '<span class="' + chipCls + '">' + esc(chipLabel) + "</span>" +
+        '<span class="loa-cmd-summary">' + esc(cmd.summary || "") + "</span>" +
+      "</div>"
+    );
+  }
+
+  function renderToolLinesHtml(toolsSlice) {
+    var htmlParts = [];
+    for (var i = 0; i < toolsSlice.length; i++) {
+      var tl = toolsSlice[i];
+      if (!tl || typeof tl !== "object") continue;
+      var s = summarizeToolCall(tl);
+      var isMonoName = /^[A-Za-z0-9_.:/-]+$/.test(s.name);
+      htmlParts.push(
+        '<div class="loa-tool-line' +
+          (s.isError ? " is-error" : "") +
+          '"><b' +
+          (isMonoName ? ' class="is-mono"' : "") +
+          ">" +
+          esc(s.name) +
+          "</b>" +
+          (s.detail ? "<span>" + esc(s.detail) + "</span>" : "") +
+          "</div>"
+      );
+    }
+    return htmlParts.join("");
+  }
+
+  function renderToolGroupHtml(toolsSlice, tgId, turnItemId, startIdx) {
+    var count = 0;
+    var hasErr = false;
+    var lastValid = null;
+    for (var i = 0; i < toolsSlice.length; i++) {
+      var tl = toolsSlice[i];
+      if (!tl || typeof tl !== "object") continue;
+      count += 1;
+      if (tl.is_error) hasErr = true;
+      lastValid = tl;
+    }
+    if (count === 0 || !lastValid) return "";
+    var lastItem = summarizeToolCall(lastValid);
+    var isExp = Boolean(remoteState.expandedToolGroups[tgId]);
+    // Lazy-render tool lines only when expanded so long closed conversations stay fast.
+    var listHtml = isExp ? renderToolLinesHtml(toolsSlice) : "";
+    return (
+      '<div class="loa-cmd-entry loa-tool-group' +
+      (hasErr ? " has-error" : "") +
+      '" data-tg-id="' +
+      esc(tgId) +
+      '" data-tg-turn="' +
+      esc(turnItemId) +
+      '" data-tg-start="' +
+      esc(startIdx) +
+      '" data-tg-count="' +
+      esc(toolsSlice.length) +
+      '" aria-expanded="' +
+      (isExp ? "true" : "false") +
+      '">' +
+        '<button type="button" class="loa-cmd-row is-clickable" data-act="toggleToolGroup" data-tg-id="' +
+          esc(tgId) +
+        '">' +
+          '<span class="loa-cmd-chip">' + count + " 次工具调用</span>" +
+          '<span class="loa-cmd-summary">' + esc(lastItem.shortDesc) + "</span>" +
+          '<span class="loa-cmd-chev">' + (isExp ? "收起" : "展开") + "</span>" +
+        "</button>" +
+        '<div class="loa-tool-group-list"' + (isExp ? "" : " hidden") + ">" + listHtml + "</div>" +
+      "</div>"
+    );
+  }
+
+  function renderAssistantBlockHtml(text, state, isFinal) {
+    var body = "";
+    if (text) {
+      body = Remote ? Remote.renderInertMarkdown(text) : esc(text);
+    } else if (isFinal && state === "running") {
+      body = '<p class="loa-md-p soft">正在生成回复…</p>';
+    } else if (isFinal && state === "waiting_approval") {
+      body = '<p class="loa-md-p">正在等待终端审批确认…</p>';
+    }
+    if (!body) return "";
+    return (
+      '<div class="loa-turn-assistant loa-md' +
+      (isFinal && state === "running" ? " is-running" : "") +
+      '">' +
+      body +
+      "</div>"
+    );
+  }
+
   function renderTurnArticleInnerHtml(turn, cli) {
     var stateLabel = Remote ? Remote.formatTurnStateLabel(turn.state) : String(turn.state || "");
     var pillCls =
@@ -6867,46 +7127,62 @@
         ? "is-bad"
         : "";
     var ts = formatTurnTimestamp(turn.timestamp);
-    var userHtml = turn.user_text
+    var quietUser = turn.user_text
+      ? classifyQuietUserNoticeClient(turn.user_text, (turn.item_id || ("t" + turn.turn)) + ":unotice")
+      : null;
+    var userHtml = quietUser
+      ? '<div class="loa-cmd-entry' +
+        (quietUser.is_error ? " is-error" : "") +
+        '" data-cmd-item-id="' +
+        esc(quietUser.item_id) +
+        '">' +
+        renderCommandEntryInnerHtml(quietUser) +
+        "</div>"
+      : turn.user_text
       ? '<div class="loa-turn-user loa-md">' +
         (Remote ? Remote.renderInertMarkdown(turn.user_text) : esc(turn.user_text)) +
         "</div>"
       : "";
-    var asstBody = "";
-    if (turn.assistant_text) {
-      asstBody = Remote ? Remote.renderInertMarkdown(turn.assistant_text) : esc(turn.assistant_text);
-    } else if (turn.state === "running") {
-      asstBody = '<p class="loa-md-p soft">正在生成回复…</p>';
-    } else if (turn.state === "waiting_approval") {
-      asstBody = '<p class="loa-md-p">正在等待终端审批确认…</p>';
-    }
-    var asstHtml = asstBody
-      ? '<div class="loa-turn-assistant loa-md' +
-        (turn.state === "running" ? " is-running" : "") +
-        '">' +
-        asstBody +
-        "</div>"
-      : "";
 
-    var toolsHtml = "";
-    if (Array.isArray(turn.tools) && turn.tools.length > 0) {
-      toolsHtml =
-        '<div class="loa-turn-tools">' +
-        turn.tools
-          .map(function (tl) {
-            if (!tl || typeof tl !== "object") return "";
-            var name = tl.name || tl.tool || tl.kind || "工具";
-            var summary = tl.summary || tl.status || tl.output || "";
-            return (
-              '<span class="loa-turn-tool-chip"><b>' +
-              esc(name) +
-              "</b>" +
-              (summary ? "<span>" + esc(summary) + "</span>" : "") +
-              "</span>"
+    var tools = Array.isArray(turn.tools) ? turn.tools : [];
+    var segs = Array.isArray(turn.segments) && turn.segments.length > 0 ? turn.segments : null;
+    var bodyHtml = "";
+    var turnKey = String(turn.item_id || ("t" + turn.turn));
+
+    if (segs) {
+      var parts = [];
+      var emittedFinal = false;
+      for (var si = 0; si < segs.length; si++) {
+        var seg = segs[si];
+        if (!Array.isArray(seg) || seg.length === 0) continue;
+        if (seg[0] === "a" && typeof seg[1] === "string" && seg[1].trim()) {
+          parts.push(renderAssistantBlockHtml(seg[1], turn.state, false));
+        } else if (seg[0] === "af") {
+          emittedFinal = true;
+          parts.push(renderAssistantBlockHtml(turn.assistant_text, turn.state, true));
+        } else if (seg[0] === "t") {
+          var startIdx = Number(seg[1] || 0);
+          var count = Number(seg[2] || 0);
+          if (count > 0 && startIdx >= 0 && startIdx < tools.length) {
+            parts.push(
+              renderToolGroupHtml(
+                tools.slice(startIdx, startIdx + count),
+                turnKey + ":tg:" + si,
+                turnKey,
+                startIdx
+              )
             );
-          })
-          .join("") +
-        "</div>";
+          }
+        }
+      }
+      if (!emittedFinal && (turn.assistant_text || turn.state === "running" || turn.state === "waiting_approval")) {
+        parts.push(renderAssistantBlockHtml(turn.assistant_text, turn.state, true));
+      }
+      bodyHtml = parts.join("");
+    } else {
+      var toolsHtml = tools.length > 0 ? renderToolGroupHtml(tools, turnKey + ":tg:0", turnKey, 0) : "";
+      var asstHtml = renderAssistantBlockHtml(turn.assistant_text, turn.state, true);
+      bodyHtml = toolsHtml + asstHtml;
     }
 
     return (
@@ -6922,8 +7198,7 @@
         : "") +
       "</div>" +
       userHtml +
-      toolsHtml +
-      asstHtml
+      bodyHtml
     );
   }
 
@@ -6954,22 +7229,8 @@
     div.className = "loa-cmd-entry" + (cmd.is_error ? " is-error" : "");
     div.setAttribute("data-cmd-item-id", cmd.item_id);
     div.setAttribute("data-cmd-after-turn", String(cmd.after_turn || 0));
-    var hasOut = typeof cmd.output === "string" && cmd.output.trim().length > 0;
-    var isExp = Boolean(remoteState.expandedCommands[cmd.item_id]);
-    var rowHtml = hasOut
-      ? '<button type="button" class="loa-cmd-row is-clickable" data-act="toggleCmdOutput" data-cmd-id="' +
-          esc(cmd.item_id) +
-        '">' +
-          '<span class="loa-cmd-chip">' + esc(cmd.command || "/cmd") + "</span>" +
-          '<span class="loa-cmd-summary">' + esc(cmd.summary || "") + "</span>" +
-          '<span class="loa-cmd-chev">' + (isExp ? "收起" : "展开") + "</span>" +
-        "</button>" +
-        '<pre class="loa-cmd-out"' + (isExp ? "" : " hidden") + ">" + esc(cmd.output) + "</pre>"
-      : '<div class="loa-cmd-row">' +
-          '<span class="loa-cmd-chip">' + esc(cmd.command || "/cmd") + "</span>" +
-          '<span class="loa-cmd-summary">' + esc(cmd.summary || "") + "</span>" +
-        "</div>";
-    div.innerHTML = rowHtml;
+    if (cmd.kind) div.setAttribute("data-cmd-kind", String(cmd.kind));
+    div.innerHTML = renderCommandEntryInnerHtml(cmd);
     return div;
   }
 
@@ -7547,10 +7808,39 @@
       if (!cmdsByAnchor[anchor]) cmdsByAnchor[anchor] = [];
       cmdsByAnchor[anchor].push(cmds[ci]);
     }
+    var coalesceAnchorCommands = function (list) {
+      if (!Array.isArray(list) || list.length <= 1) return list || [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var cur = list[i];
+        if (!cur) continue;
+        var prev = out.length > 0 ? out[out.length - 1] : null;
+        if (prev && prev.kind === "compact" && cur.kind === "compact") {
+          var merged = Object.assign({}, prev);
+          var prevHasTokens = /[0-9]/.test(String(prev.summary || ""));
+          var curHasTokens = /[0-9]/.test(String(cur.summary || ""));
+          if (!prevHasTokens && curHasTokens) {
+            merged.summary = cur.summary;
+            if (cur.pre_tokens != null) merged.pre_tokens = cur.pre_tokens;
+            if (cur.post_tokens != null) merged.post_tokens = cur.post_tokens;
+          } else if (!merged.summary && cur.summary) {
+            merged.summary = cur.summary;
+          }
+          if ((!merged.output || !String(merged.output).trim()) && cur.output && String(cur.output).trim()) {
+            merged.output = cur.output;
+          }
+          if (cur.is_error) merged.is_error = true;
+          out[out.length - 1] = merged;
+          continue;
+        }
+        out.push(cur);
+      }
+      return out;
+    };
     var frag = document.createDocumentFragment();
     var appendCommandsAt = function (anchorNum) {
-      var list = cmdsByAnchor[anchorNum];
-      if (!list) return;
+      var list = coalesceAnchorCommands(cmdsByAnchor[anchorNum]);
+      if (!list || list.length === 0) return;
       for (var k = 0; k < list.length; k++) {
         frag.appendChild(createCommandEntryElement(list[k]));
       }
@@ -8221,9 +8511,10 @@
         "</div>" +
         '<div class="loa-slash-menu" role="listbox" aria-label="可用斜杠命令" hidden></div>' +
         '<div class="loa-reply-box' + (sendDisabled ? " is-disabled" : "") + '">' +
-          '<textarea class="loa-reply-textarea" rows="' +
+          '<label class="loa-sr-only" for="loa-reply-textarea">回复输入框</label>' +
+          '<textarea id="loa-reply-textarea" class="loa-reply-textarea" rows="' +
           (isPhone ? "1" : "2") +
-          '" data-draft-key="' +
+          '" autocomplete="off" data-lpignore="true" data-draft-key="' +
           esc(draftKey) +
           '" data-remote-draft="1" placeholder="' +
           esc(placeholder) +
@@ -9668,7 +9959,8 @@
             esc(msg.message || "该任务没有关联的可暂存会话转录。") +
             "</p>" +
             (msg.draftText
-              ? '<textarea class="loa-field" rows="4" id="loaModalHandoffText" readonly>' +
+              ? '<label class="loa-sr-only" for="loaModalHandoffText">交接草稿</label>' +
+                '<textarea class="loa-field" rows="4" id="loaModalHandoffText" autocomplete="off" readonly>' +
                 esc(msg.draftText) +
                 "</textarea>"
               : ""),

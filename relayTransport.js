@@ -2914,7 +2914,7 @@
           r.state === "accepted" ||
           r.state === "held" ||
           r.state === "dispatch_committed" ||
-          r.state === "unconfirmed"
+          (r.state === "unconfirmed" && !r.resolved_at)
         ) {
           unresolved.push(r);
         } else {
@@ -2959,7 +2959,11 @@
           turns.push(nt);
         }
       }
-      turns.sort(function (a, b) { return (a.turn || 0) - (b.turn || 0); });
+      turns.sort(function (a, b) {
+        var d = (a.turn || 0) - (b.turn || 0);
+        if (d !== 0) return d;
+        return String(a.item_id || "") < String(b.item_id || "") ? -1 : 1;
+      });
 
       var cmdById = {};
       var cmds = [];

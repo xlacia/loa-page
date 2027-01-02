@@ -885,7 +885,7 @@
       if (adp.completed && state.dismissedFinId === adp.id) return "";
       var names = (Array.isArray(adp.change_names) && adp.change_names.length ? adp.change_names : adp.change_ids || []).join(" ＋ ");
       var br = String(adp.branch || rmap.branch || "");
-      var saidHtml = adp.user_said ? '<div class="rm-strip-note">确认原话：「' + esc(adp.user_said) + "」</div>" : "";
+      var saidHtml = adp.user_said ? '<div class="rm-strip-note">确认原话' + (adp.user_said_at ? '（' + esc(adp.user_said_at) + '）' : '') + '：「' + esc(adp.user_said) + "」</div>" : "";
 
       if (adp.blocked) {
         return (

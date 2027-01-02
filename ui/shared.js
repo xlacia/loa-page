@@ -16,6 +16,14 @@
   function mathText(text) {
     return Remote ? Remote.renderMathText(text) : esc(text);
   }
+  function isMdTableText(text) {
+    return /(?:^|\n)\s*\|[^\n]+\|\s*\n\s*\|?\s*:?-{3,}:?\s*\|/.test(String(text || ""));
+  }
+  function taskBodyHtml(text) {
+    return Remote && typeof Remote.renderInertMarkdown === "function" && isMdTableText(text)
+      ? Remote.renderInertMarkdown(text)
+      : mathText(text);
+  }
 
   var vscodeApi =
     typeof window.acquireVsCodeApi === "function"
@@ -1317,8 +1325,9 @@
         }
         var mainText = cached.resultText || cached.excerpt || "";
         if (mainText) {
+          var isTbl = isMdTableText(mainText);
           bodyHtml +=
-            '<div class="loa-peek-body loa-selectable">' + mathText(mainText) + "</div>";
+            '<div class="loa-peek-body loa-selectable' + (isTbl ? ' loa-md' : '') + '">' + taskBodyHtml(mainText) + "</div>";
         } else if (!cached.errorReason) {
           bodyHtml +=
             '<p class="loa-peek-muted">' +
@@ -6631,7 +6640,7 @@
     var rcpt = remoteState.receipts && remoteState.receipts.byId ? remoteState.receipts.byId[replyId] : null;
     if (!rcpt || !rcpt.state) return false;
     if (FINISHED_RECEIPT_STATES[rcpt.state]) return true;
-    if (rcpt.state === "unconfirmed" && remoteState.resolvedUnconfirmed[replyId]) return true;
+    if (rcpt.state === "unconfirmed" && (rcpt.resolved_at || remoteState.resolvedUnconfirmed[replyId])) return true;
     return false;
   }
 
@@ -7120,7 +7129,23 @@
     );
   }
 
-  function renderTurnArticleInnerHtml(turn, cli) {
+  function renderCommandEntryOuterHtml(cmd) {
+    return (
+      '<div class="loa-cmd-entry' +
+      (cmd.is_error ? " is-error" : "") +
+      '" data-cmd-item-id="' +
+      esc(cmd.item_id) +
+      '" data-cmd-after-turn="' +
+      esc(cmd.after_turn || 0) +
+      '"' +
+      (cmd.kind ? ' data-cmd-kind="' + esc(cmd.kind) + '"' : "") +
+      ">" +
+      renderCommandEntryInnerHtml(cmd) +
+      "</div>"
+    );
+  }
+
+  function renderTurnArticleInnerHtml(turn, cli, commandsById) {
     var stateLabel = Remote ? Remote.formatTurnStateLabel(turn.state) : String(turn.state || "");
     var pillCls =
       turn.state === "running"
@@ -7177,6 +7202,15 @@
               )
             );
           }
+        } else if (seg[0] === "c" && typeof seg[1] === "string") {
+          var inlineCmd = commandsById ? commandsById[seg[1]] : null;
+          if (inlineCmd) parts.push(renderCommandEntryOuterHtml(inlineCmd));
+        } else if (seg[0] === "u" && typeof seg[1] === "string" && seg[1].trim()) {
+          parts.push(
+            '<div class="loa-turn-user loa-md">' +
+              (Remote ? Remote.renderInertMarkdown(seg[1]) : esc(seg[1])) +
+              "</div>"
+          );
         }
       }
       if (!emittedFinal && (turn.assistant_text || turn.state === "running" || turn.state === "waiting_approval")) {
@@ -7206,14 +7240,14 @@
     );
   }
 
-  function createTurnElement(turn, cli) {
+  function createTurnElement(turn, cli, commandsById) {
     var art = document.createElement("article");
     art.className = "loa-turn";
     art.setAttribute("data-turn-item-id", turn.item_id);
     art.setAttribute("data-turn-num", String(turn.turn));
     art.setAttribute("data-turn-rev", String(turn.rev || 0));
     art.setAttribute("data-cli", cli);
-    art.innerHTML = renderTurnArticleInnerHtml(turn, cli);
+    art.innerHTML = renderTurnArticleInnerHtml(turn, cli, commandsById);
     return art;
   }
 
@@ -7509,7 +7543,11 @@
     if (!Remote) return null;
     var sLive = remoteState.sessions[sessionKey] || null;
     var sMeta = findConversationMeta(sessionKey);
-    var activeReceipt = Remote.getActiveReceiptForTarget(remoteState.receipts, sessionKey);
+    var activeReceipt = Remote.getActiveReceiptForTarget(
+      remoteState.receipts,
+      sessionKey,
+      remoteState.resolvedUnconfirmed
+    );
     var stgKey = stagedChoiceKey(sessionKey, sLive ? sLive.staged_context : null);
     var pickedVal =
       remoteState.stagedChoices[stgKey] === true || remoteState.stagedChoices[stgKey] === false
@@ -7709,9 +7747,35 @@
     return 0;
   }
 
-  function hasTailCommandsAfter(conv, lastRenderedTurnNum) {
+  function collectInlinedCommandIds(conv, turnIds) {
+    var out = {};
+    var ids = turnIds || (conv && conv.orderedIds) || [];
+    for (var i = 0; i < ids.length; i++) {
+      var t = conv && conv.turnsById ? conv.turnsById[ids[i]] : null;
+      var segs = t && Array.isArray(t.segments) ? t.segments : null;
+      if (!segs) continue;
+      for (var j = 0; j < segs.length; j++) {
+        if (Array.isArray(segs[j]) && segs[j][0] === "c" && typeof segs[j][1] === "string") {
+          out[segs[j][1]] = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  function hasDirectCommandChild(turnsEl, cmdId) {
+    if (!turnsEl || !turnsEl.children || !cmdId) return false;
+    for (var i = 0; i < turnsEl.children.length; i++) {
+      var ch = turnsEl.children[i];
+      if (ch && ch.getAttribute && ch.getAttribute("data-cmd-item-id") === cmdId) return true;
+    }
+    return false;
+  }
+
+  function hasTailCommandsAfter(conv, lastRenderedTurnNum, inlinedCmdIds) {
     var cmds = Array.isArray(conv && conv.orderedCommands) ? conv.orderedCommands : [];
     for (var i = 0; i < cmds.length; i++) {
+      if (inlinedCmdIds && inlinedCmdIds[cmds[i].item_id]) continue;
       if (Number(cmds[i].after_turn || 0) >= lastRenderedTurnNum) return true;
     }
     return false;
@@ -7721,13 +7785,40 @@
     if (!turnsEl || !conv || !diff) return false;
     if (turnsEl._loaRenderedSk !== sessionKey || turnsEl._loaRenderedKind !== "turns") return false;
     if (turnsEl._loaRenderedEpoch !== (conv.transcript_epoch || null)) return false;
-    if (diff.epochChanged || mode === "reset" || diff.commandsChanged || diff.missingChanged) return false;
+    if (diff.epochChanged || mode === "reset" || diff.missingChanged) return false;
     if (Array.isArray(diff.prependedIds) && diff.prependedIds.length > 0) return false;
+    var changed = Array.isArray(diff.changedIds) ? diff.changedIds : [];
     var added = Array.isArray(diff.addedIds) ? diff.addedIds : [];
+    var patchedIds = changed.concat(added);
+    var patchedInlineIds = collectInlinedCommandIds(conv, patchedIds);
+    // If a marker that was previously a top-level sibling just became inline inside a turn, rebuild once.
+    var pKeys = Object.keys(patchedInlineIds);
+    for (var pk = 0; pk < pKeys.length; pk++) {
+      if (hasDirectCommandChild(turnsEl, pKeys[pk])) return false;
+    }
+    if (diff.commandsChanged) {
+      var changedCmdIds = Array.isArray(diff.changedCommandIds) ? diff.changedCommandIds : null;
+      if (!changedCmdIds) return false;
+      var loadedTurnNums = {};
+      for (var li = 0; li < conv.orderedIds.length; li++) {
+        var lt = conv.turnsById[conv.orderedIds[li]];
+        if (lt) loadedTurnNums[Number(lt.turn || 0)] = true;
+      }
+      var hasTurn1Loaded = Boolean(loadedTurnNums[1]);
+      for (var ci = 0; ci < changedCmdIds.length; ci++) {
+        var cid = changedCmdIds[ci];
+        if (patchedInlineIds[cid] && !hasDirectCommandChild(turnsEl, cid)) continue;
+        var cmdObj = conv.commandsById && conv.commandsById[cid];
+        var anc = cmdObj ? Number(cmdObj.after_turn || 0) : -1;
+        var isLoadedAnchor = anc === 0 ? hasTurn1Loaded : Boolean(loadedTurnNums[anc]);
+        if (isLoadedAnchor) return false;
+      }
+    }
     if (added.length > 0) {
       var lastRendered = getLastRenderedTurnNum(turnsEl);
       if (lastRendered <= 0) return false;
-      if (hasTailCommandsAfter(conv, lastRendered)) return false;
+      var allInlined = collectInlinedCommandIds(conv);
+      if (hasTailCommandsAfter(conv, lastRendered, allInlined)) return false;
       var missing = Array.isArray(conv.missing_turns) ? conv.missing_turns : [];
       var prevNum = lastRendered;
       var sortedAdded = added.slice().sort(function (a, b) {
@@ -7747,6 +7838,7 @@
 
   function patchTurnsInPlace(turnsEl, conv, cli, changedIds, addedIds) {
     if (!turnsEl || !conv) return;
+    var cmdsById = conv.commandsById || null;
     for (var ci = 0; ci < changedIds.length; ci++) {
       var cid = changedIds[ci];
       var ct = conv.turnsById[cid];
@@ -7754,9 +7846,9 @@
       var existingEl = turnsEl.querySelector('[data-turn-item-id="' + cssEsc(cid) + '"]');
       if (existingEl) {
         existingEl.setAttribute("data-turn-rev", String(ct.rev || 0));
-        existingEl.innerHTML = renderTurnArticleInnerHtml(ct, cli);
+        existingEl.innerHTML = renderTurnArticleInnerHtml(ct, cli, cmdsById);
       } else {
-        turnsEl.appendChild(createTurnElement(ct, cli));
+        turnsEl.appendChild(createTurnElement(ct, cli, cmdsById));
       }
     }
     if (addedIds.length > 0) {
@@ -7767,7 +7859,7 @@
       for (var ai = 0; ai < sortedAdded.length; ai++) {
         var at = conv.turnsById[sortedAdded[ai]];
         if (!at) continue;
-        frag.appendChild(createTurnElement(at, cli));
+        frag.appendChild(createTurnElement(at, cli, cmdsById));
       }
       turnsEl.appendChild(frag);
     }
@@ -7802,8 +7894,10 @@
     }
     remoteState.convListRebuildCount += 1;
     turnsEl.innerHTML = "";
+    var inlinedCmdIds = collectInlinedCommandIds(conv);
     var cmdsByAnchor = {};
     for (var ci = 0; ci < cmds.length; ci++) {
+      if (inlinedCmdIds[cmds[ci].item_id]) continue;
       var anchor = Number(cmds[ci].after_turn || 0);
       if (!cmdsByAnchor[anchor]) cmdsByAnchor[anchor] = [];
       cmdsByAnchor[anchor].push(cmds[ci]);
@@ -7847,8 +7941,14 @@
       delete cmdsByAnchor[anchorNum];
     };
 
-    // Commands that ran before Turn 1.
-    appendCommandsAt(0);
+    // Markers before Turn 1 appear only when Turn 1 is loaded (or a 0-turn session).
+    var firstLoadedTurn =
+      conv.orderedIds.length > 0 && conv.turnsById[conv.orderedIds[0]]
+        ? Number(conv.turnsById[conv.orderedIds[0]].turn || 0)
+        : 0;
+    if (firstLoadedTurn === 1 || (conv.orderedIds.length === 0 && (conv.total_turns === 0 || conv.total_turns == null))) {
+      appendCommandsAt(0);
+    }
 
     var missing = Array.isArray(conv.missing_turns) ? conv.missing_turns : [];
     var prevTurnNum = 0;
@@ -7863,17 +7963,12 @@
           frag.appendChild(createMissingGapElement(gapNums));
         }
       }
-      frag.appendChild(createTurnElement(turn, meta.cli));
-      appendCommandsAt(Number(turn.turn));
+      frag.appendChild(createTurnElement(turn, meta.cli, conv.commandsById));
+      var nextTurn = i + 1 < conv.orderedIds.length ? conv.turnsById[conv.orderedIds[i + 1]] : null;
+      if (!nextTurn || Number(nextTurn.turn) !== Number(turn.turn)) {
+        appendCommandsAt(Number(turn.turn));
+      }
       prevTurnNum = turn.turn;
-    }
-
-    // Any remaining commands anchored beyond the last loaded turn.
-    var remKeys = Object.keys(cmdsByAnchor)
-      .map(Number)
-      .sort(function (a, b) { return a - b; });
-    for (var ri = 0; ri < remKeys.length; ri++) {
-      appendCommandsAt(remKeys[ri]);
     }
 
     turnsEl.appendChild(frag);
@@ -8186,7 +8281,10 @@
     var evCtx = !isTaskRound ? preEvaluated || evaluateActiveSessionUi(view.sessionKey) : null;
     var metaObj = isTaskRound ? findTaskRoundMeta(view.roundId) : (evCtx && evCtx.meta) || findConversationMeta(view.sessionKey);
     var cli = metaObj.cli;
-    var activeReceipt = !isTaskRound && evCtx ? evCtx.receipt : Remote.getActiveReceiptForTarget(remoteState.receipts, targetId);
+    var activeReceipt =
+      !isTaskRound && evCtx
+        ? evCtx.receipt
+        : Remote.getActiveReceiptForTarget(remoteState.receipts, targetId, remoteState.resolvedUnconfirmed);
     var rcptSummary = activeReceipt ? Remote.formatReceiptSummary(activeReceipt) : null;
     var outboxOp = activeReceipt && remoteState.outbox[activeReceipt.reply_id];
 
@@ -8932,7 +9030,11 @@
       return;
     }
 
-    var activeRcpt = Remote.getActiveReceiptForTarget(remoteState.receipts, view.sessionKey);
+    var activeRcpt = Remote.getActiveReceiptForTarget(
+      remoteState.receipts,
+      view.sessionKey,
+      remoteState.resolvedUnconfirmed
+    );
     var stgKey = stagedChoiceKey(view.sessionKey, sLive ? sLive.staged_context : null);
     var chosen =
       remoteState.stagedChoices[stgKey] === true || remoteState.stagedChoices[stgKey] === false
@@ -9121,7 +9223,7 @@
           var gap = missing.filter(function (n) { return n > prevNum && n < t.turn; });
           if (gap.length) frag.appendChild(createMissingGapElement(gap));
         }
-        frag.appendChild(createTurnElement(t, meta.cli));
+        frag.appendChild(createTurnElement(t, meta.cli, conv.commandsById));
         prevNum = t.turn;
       }
       var firstExisting = turnsEl.firstElementChild;
@@ -9257,8 +9359,10 @@
       {
         epochChanged: false,
         commandsChanged: Boolean(res.commandsChanged),
+        changedCommandIds: res.changedCommandIds || [],
         missingChanged: false,
         prependedIds: [],
+        changedIds: res.changedIds,
         addedIds: res.addedIds,
       },
       "update"

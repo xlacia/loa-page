@@ -3043,9 +3043,9 @@
   }
 
   function mergeCommandsIntoState(state, incomingCommands) {
-    if (!Array.isArray(incomingCommands) || incomingCommands.length === 0) return false;
+    if (!Array.isArray(incomingCommands) || incomingCommands.length === 0) return [];
     if (!state.commandsById) state.commandsById = {};
-    var changed = false;
+    var changedIds = [];
     for (var i = 0; i < incomingCommands.length; i++) {
       var c = incomingCommands[i];
       if (!c || !c.item_id) continue;
@@ -3057,13 +3057,13 @@
         prev.after_turn !== c.after_turn
       ) {
         state.commandsById[c.item_id] = Object.assign({}, c);
-        changed = true;
+        changedIds.push(c.item_id);
       }
     }
-    if (changed) {
+    if (changedIds.length > 0) {
       state.orderedCommands = sortOrderedCommands(state.commandsById);
     }
-    return changed;
+    return changedIds;
   }
 
   function sortOrderedIds(turnsById) {
@@ -3251,7 +3251,8 @@
     }
 
     state.orderedIds = sortOrderedIds(state.turnsById);
-    var commandsChanged = mergeCommandsIntoState(state, page.commands);
+    var changedCommandIds = mergeCommandsIntoState(state, page.commands);
+    var commandsChanged = changedCommandIds.length > 0;
     if (Array.isArray(page.missing_turns) && page.missing_turns.length > 0) {
       state.missing_turns = mergeUniqueNumbers(state.missing_turns, page.missing_turns);
     }
@@ -3277,6 +3278,7 @@
       addedIds: addedIds,
       prependedIds: prependedIds,
       commandsChanged: commandsChanged,
+      changedCommandIds: changedCommandIds,
       missingChanged: missingChanged,
       gapRange: gapRange,
     };
@@ -3373,7 +3375,8 @@
     } else if (typeof update.total_turns === "number" && update.total_turns > Number(state.total_turns || 0)) {
       state.total_turns = update.total_turns;
     }
-    var commandsChanged = mergeCommandsIntoState(state, update.commands);
+    var changedCommandIds = mergeCommandsIntoState(state, update.commands);
+    var commandsChanged = changedCommandIds.length > 0;
 
     // Detect any gap between the phone's previously held turns and the incoming delta update.
     var gapDetected = false;
@@ -3404,6 +3407,7 @@
       changedIds: changedIds,
       addedIds: addedIds,
       commandsChanged: commandsChanged,
+      changedCommandIds: changedCommandIds,
       gapDetected: gapDetected,
       gapBeforeTurn: gapBeforeTurn,
       gapCount: gapCount,
@@ -3629,6 +3633,17 @@
       };
     }
     if (st === "unconfirmed") {
+      if (receipt.resolved_at) {
+        return {
+          bucket: "resolved",
+          label: "已解除锁定",
+          detail: reasonTxt || "",
+          tone: "unsent",
+          canCancel: false,
+          blocksNext: false,
+          needsResolve: false,
+        };
+      }
       var hints = [];
       if (reasonTxt) hints.push(reasonTxt);
       if (receipt.may_have_submitted) hints.push("可能已经提交");
@@ -3678,11 +3693,35 @@
     return true;
   }
 
-  function getActiveReceiptForTarget(store, target) {
+  function isReceiptBlocking(r, resolvedIds) {
+    if (!r || !r.state) return false;
+    if (r.state === "accepted" || r.state === "held" || r.state === "dispatch_committed") return true;
+    if (r.state === "unconfirmed") {
+      return !r.resolved_at && !(resolvedIds && resolvedIds[r.reply_id]);
+    }
+    return false;
+  }
+
+  function getActiveReceiptForTarget(store, target, resolvedIds) {
     if (!store || !target) return null;
+    var byId = store.byId || {};
+    var bestBlocking = null;
+    var keys = Object.keys(byId);
+    for (var i = 0; i < keys.length; i++) {
+      var r = byId[keys[i]];
+      if (!r || r.target !== target) continue;
+      if (!isReceiptBlocking(r, resolvedIds)) continue;
+      if (
+        !bestBlocking ||
+        String(r.updated_at || "").localeCompare(String(bestBlocking.updated_at || "")) >= 0
+      ) {
+        bestBlocking = r;
+      }
+    }
+    if (bestBlocking) return bestBlocking;
     var id = store.latestByTarget[target];
     if (!id) return null;
-    return store.byId[id] || null;
+    return byId[id] || null;
   }
 
   function evaluateSessionReplyUi(opts) {

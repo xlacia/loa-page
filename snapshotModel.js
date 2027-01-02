@@ -37,6 +37,14 @@
     var rules = root.LoaLayoutRules;
     return rules && rules.remote ? rules.remote.renderMathText(v) : esc(v);
   };
+  var richTaskText = function (v) {
+    var s = String(v == null ? "" : v);
+    var rules = root.LoaLayoutRules;
+    if (rules && rules.remote && typeof rules.remote.renderInertMarkdown === "function" && /(?:^|\n)\s*\|[^\n]+\|\s*\n\s*\|?\s*:?-{3,}:?\s*\|/.test(s)) {
+      return rules.remote.renderInertMarkdown(s);
+    }
+    return mathText(s);
+  };
   var cliLabel = function (cli) { return cli === "codex" ? "Codex" : cli === "agy" ? "agy" : "Claude"; };
   var formatHM = function (sec) {
     if (!Number.isFinite(sec)) return "";
@@ -282,13 +290,13 @@
     var logs = (detail && detail.digest && Array.isArray(detail.digest.log) && detail.digest.log.length ? detail.digest.log : task && Array.isArray(task.log) ? task.log : []);
     var excerpt = (detail && detail.excerpt) || (task && task.excerpt) || "";
     if (resultText) {
-      parts.push('<div class="loa-modal-box loa-selectable">' + mathText(resultText) + "</div>");
+      parts.push('<div class="loa-modal-box loa-selectable">' + richTaskText(resultText) + "</div>");
     } else if (logs.length) {
       parts.push('<div class="loa-full-turns loa-selectable">' + logs.map(function (e) {
         return '<div class="loa-full-turn"><div class="loa-full-hdr"><span class="num">' + esc(formatHM(e[0])) + '</span></div><pre class="loa-full-txt">' + mathText(e[1] || "") + "</pre></div>";
       }).join("") + "</div>");
     } else if (excerpt) {
-      parts.push('<div class="loa-modal-box loa-selectable">' + mathText(excerpt) + "</div>");
+      parts.push('<div class="loa-modal-box loa-selectable">' + richTaskText(excerpt) + "</div>");
     }
     var inbox = (detail && Array.isArray(detail.inbox) && detail.inbox.length ? detail.inbox : task && Array.isArray(task.inbox) ? task.inbox : []);
     if (inbox.length) {

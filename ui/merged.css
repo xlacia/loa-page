@@ -455,6 +455,11 @@ svg { flex: none; display: block; }
 .loa-qa-row b { color: var(--green); flex: none; }
 .loa-qa-row.is-ans b { color: var(--accent); }
 .loa-qa-text, .loa-peek-body { white-space: pre-wrap; max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.5; }
+.loa-peek-body.loa-md { white-space: normal; }
+.loa-md-tablewrap { margin: 6px 0; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 4px; }
+.loa-md-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.loa-md-table th, .loa-md-table td { padding: 4px 7px; text-align: left; border-bottom: 1px solid var(--line-soft); }
+.loa-md-table th { font-weight: 600; color: var(--muted); background: var(--surface); }
 .loa-peek-err { padding: 5px 8px; background: var(--red-soft); color: var(--red); border-left: 2px solid var(--red); border-radius: 4px; font-size: 11px; }
 .loa-peek-warn { padding: 4px 7px; background: var(--amber-soft); color: var(--amber); border-left: 2px solid var(--amber); border-radius: 4px; font-size: 11px; }
 .loa-peek-note { font-size: 11px; color: var(--muted); }

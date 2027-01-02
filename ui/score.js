@@ -377,7 +377,15 @@
       var wk = worksList[wj];
       wk.parentW = byTask[wk.parent] || null;
       wk.st = wk.runs[0].st;
-      wk.title = wk.runs[0].title || "";
+      var latestRunTitle = "";
+      for (var ti = wk.runs.length - 1; ti >= 0; ti--) {
+        var rTitle = String((wk.runs[ti] && wk.runs[ti].title) || "").trim();
+        if (rTitle) {
+          latestRunTitle = rTitle;
+          break;
+        }
+      }
+      wk.title = latestRunTitle || wk.runs[0].title || "";
       var parsed = parseCodeName(wk.title, wk.parentW && wk.parentW.title);
       wk.code = parsed.code;
       wk.name = parsed.name;
